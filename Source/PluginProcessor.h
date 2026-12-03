@@ -63,6 +63,10 @@ public:
     void startPreview();
     void stopPreview() { previewing = false; }
     void togglePlay();
+    void toggleExtraWord (size_t sample);           // shift/ctrl-click: keep several words lit
+    irk::Pump livePump() const;
+    size_t previewSample() const { return previewPos.load(); }
+    size_t timelineLength() const { return outLenAtomic.load(); }
     float cursorFraction() const { return cursor.load(); }
     void seekPreview (float fraction);                       // 0..1 over the previewed audio, starts playing if stopped
     bool isPreviewing() const { return previewing.load(); }
@@ -73,12 +77,15 @@ public:
     bool isRendering() const { return renderPending.load() || rendering.load(); }
 
     // --- UI data
+    struct LayerView { size_t start = 0, len = 0, selStart = 0; std::vector<float> envTL, envOwn; };
+    struct OutView { size_t len = 0, pre = 0; std::vector<float> tlMin, tlMax; std::vector<LayerView> layers; };
     struct UiSnapshot
     {
-        std::vector<float> takeMin, takeMax, outMin, outMax;
+        std::vector<float> takeMin, takeMax;
+        OutView out;
+        std::vector<irk::Seg> extras;
         std::vector<irk::Seg> words;
-        size_t takeLen = 0, outLen = 0, selA = 0, selB = 0;
-        float selFrac = -1.f, riserFrac = -1.f;
+        size_t takeLen = 0, selA = 0, selB = 0;
         double sr = 44100.0;
         bool hasTake = false;
     };
@@ -97,7 +104,12 @@ public:
     static const double rateBeatsTable[7];
 
 private:
-    void parameterChanged (const juce::String&, float) override { renderPending = true; }
+    void parameterChanged (const juce::String& id, float) override
+    {
+        // the pump is applied live while playing, so moving its controls never needs a re-render
+        if (id == ids::tremOn || id == ids::tremRate || id == ids::tremDepth || id == ids::tremAccel || id == ids::tremWave || id == ids::tremShape) return;
+        renderPending = true;
+    }
     irk::Params buildParams() const;
     float getf (const juce::String& id) const { return apvts.getRawParameterValue (id)->load(); }
     void setTake (irk::Buf&& b);
@@ -133,12 +145,17 @@ private:
     std::shared_ptr<const irk::Buf> take;
     std::vector<irk::Seg> words;
     size_t selA = 0, selB = 0;
-    std::vector<float> takeMin, takeMax, outMinV, outMaxV;
+    std::vector<float> takeMin, takeMax;
+    OutView outView;
+    std::vector<irk::Seg> extras;
 
     mutable juce::CriticalSection outLock;            // rendered audio read by audio thread
-    irk::Buf outBuf, baBuf;
-    std::atomic<size_t> outLenAtomic { 0 }, baLenAtomic { 0 }, selStartAtomic { 0 }, riserStartAtomic { 0 };
-    irk::Buf expBuf;                                  // riser only: what gets dragged into the DAW
+    struct Layer { size_t start = 0, len = 0; irk::Buf data; };
+    irk::Buf timeBuf;                                 // take (or dry word) the risers are mixed over; may be empty
+    std::vector<Layer> layers;                        // risers WITHOUT the pump: the pump is applied live while playing
+    std::atomic<size_t> outLenAtomic { 0 };
+    irk::Buf expBuf;                                  // primary riser alone, no pump: what gets dragged into the DAW
+    float gSm[8] {};
     std::atomic<float> cursor { 0.f };                // where playback starts (click / space)
     std::atomic<bool> cursorUser { false };
     static constexpr int kScope = 8192;

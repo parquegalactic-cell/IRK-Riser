@@ -36,6 +36,14 @@ void IrkLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w, i
     g.setGradientFill (juce::ColourGradient (accent, c.x - rad, c.y + rad, cyan, c.x + rad, c.y - rad, false));
     g.strokePath (val, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
+    if (const int ticks = (int) s.getProperties().getWithDefault ("ticks", 0); ticks > 1)
+        for (int k = 0; k < ticks; ++k)
+        {
+            const float tp = (float) k / (float) (ticks - 1), ta = a0 + tp * (a1 - a0);
+            const float tx = c.x + std::sin (ta) * (rad + 0.5f), ty = c.y - std::cos (ta) * (rad + 0.5f);
+            g.setColour (tp <= pos + 0.001f ? juce::Colours::white : cyan.withAlpha (0.75f));
+            g.fillEllipse (tx - 2.2f, ty - 2.2f, 4.4f, 4.4f);
+        }
     const float br = rad - 7.f;
     g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1f2a8a), c.x, c.y - br, juce::Colour (0xff070b30), c.x, c.y + br, false));
     g.fillEllipse (c.x - br, c.y - br, br * 2.f, br * 2.f);
@@ -140,6 +148,8 @@ Knob::Knob (juce::AudioProcessorValueTreeState& apvts, const juce::String& id, c
     slider.onValueChange = [this, fmt] { value.setText (fmt (slider.getValue()), juce::dontSendNotification); };
     slider.onValueChange();
 }
+
+void Knob::setTicks (int n) { slider.getProperties().set ("ticks", n); }
 
 void Knob::resized()
 {
@@ -462,17 +472,20 @@ void LiveView::paint (juce::Graphics& g)
 // ================================================================================================
 void WaveView::refresh() { ui = proc.getUi(); repaint(); }
 
-float WaveView::sampleToX (size_t s) const
+float WaveView::sampleToX (size_t smp) const
 {
     const auto l = takeLane();
-    return l.getX() + (ui.takeLen ? (float) ((double) s / (double) ui.takeLen) * l.getWidth() : 0.f);
+    const double total = (double) ui.takeLen + (double) ui.out.pre;
+    return l.getX() + (total > 0.0 ? (float) (((double) smp + (double) ui.out.pre) / total) * l.getWidth() : 0.f);
 }
 
 size_t WaveView::xToSample (float x) const
 {
     const auto l = takeLane();
-    const float f = juce::jlimit (0.f, 1.f, (x - l.getX()) / l.getWidth());
-    return (size_t) ((double) f * (double) ui.takeLen);
+    const double total = (double) ui.takeLen + (double) ui.out.pre;
+    const double f = juce::jlimit (0.0, 1.0, (double) ((x - l.getX()) / l.getWidth()));
+    const double smp = f * total - (double) ui.out.pre;
+    return (size_t) juce::jlimit (0.0, (double) ui.takeLen, smp);
 }
 
 void WaveView::seekTo (float x)
@@ -481,17 +494,36 @@ void WaveView::seekTo (float x)
     proc.seekPreview ((x - l.getX()) / l.getWidth());
 }
 
+void WaveView::seekRiser (float x)
+{
+    if (ui.out.layers.empty() || ui.out.len == 0) return;
+    const auto l = riserLane();
+    const int n = (int) ui.out.layers.size();
+    const float sw = l.getWidth() / (float) n;
+    const int j = juce::jlimit (0, n - 1, (int) ((x - l.getX()) / sw));
+    const float frac = juce::jlimit (0.f, 1.f, (x - l.getX() - sw * (float) j) / sw);
+    const auto& lv = ui.out.layers[(size_t) j];
+    proc.seekPreview ((float) (((double) lv.start + (double) frac * (double) lv.len) / (double) ui.out.len));
+}
+
 void WaveView::mouseMove (const juce::MouseEvent& e)
 {
-    hoverX = (outLane().contains (e.position) && ui.outLen > 0) ? e.position.x : -1.f;
+    hoverX = (outLane().contains (e.position) && ui.out.len > 0) ? e.position.x : -1.f;
     setMouseCursor (hoverX >= 0.f ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
 }
 
 void WaveView::mouseDown (const juce::MouseEvent& e)
 {
     drag = Drag::None; moved = false;
-    if (ui.outLen > 0 && outLane().contains (e.position)) { drag = Drag::Seek; seekTo (e.position.x); return; }
+    if (ui.out.len > 0 && outLane().contains (e.position)) { drag = Drag::Seek; seekTo (e.position.x); return; }
+    if (ui.out.len > 0 && riserLane().contains (e.position)) { drag = Drag::SeekRiser; seekRiser (e.position.x); return; }
     if (! ui.hasTake || ! takeLane().contains (e.position)) return;
+    if (e.mods.isShiftDown() || e.mods.isCtrlDown() || e.mods.isCommandDown())
+    {   // shift / ctrl + click: keep several words lit at once
+        proc.toggleExtraWord (xToSample (e.position.x));
+        ui = proc.getUi();
+        return;
+    }
     if (std::abs (e.position.x - sampleToX (ui.selA)) <= 9.f) drag = Drag::A;
     else if (std::abs (e.position.x - sampleToX (ui.selB)) <= 9.f) drag = Drag::B;
     else { drag = Drag::New; anchor = xToSample (e.position.x); }
@@ -501,6 +533,7 @@ void WaveView::mouseDrag (const juce::MouseEvent& e)
 {
     if (drag == Drag::None) return;
     if (drag == Drag::Seek) { seekTo (e.position.x); hoverX = e.position.x; return; }
+    if (drag == Drag::SeekRiser) { seekRiser (e.position.x); return; }
     const size_t s = xToSample (e.position.x);
     if (drag == Drag::A) { proc.setSelection (s, ui.selB); }
     else if (drag == Drag::B) { proc.setSelection (ui.selA, s); }
@@ -532,12 +565,13 @@ void WaveView::paint (juce::Graphics& g)
     g.setColour (stroke); g.drawRoundedRectangle (b.reduced (0.5f), 14.f, 1.3f);
 
     g.setFont (font (9.5f, true)); g.setColour (dim);
-    g.drawText ("TOMA  -  CLICK EN UNA PALABRA O ARRASTRA PARA ELEGIR UN TROZO", 18, 9, 320, 14, juce::Justification::centredLeft);
-    g.drawText ("RESULTADO  -  CLICK PARA ESCUCHAR DESDE AHÍ  (ESPACIO = PLAY / PAUSA)", 18, 118, 380, 14, juce::Justification::centredLeft);
+    g.drawText ("TOMA  -  CLIC EN UNA PALABRA O ARRASTRA PARA ELEGIR UN TROZO  (SHIFT / CTRL + CLIC = MANTENER VARIAS)", 18, 9, 700, 14, juce::Justification::centredLeft);
+    g.drawText ("EJEMPLO  -  TU TOMA COMPLETA CON EL RISER  (CLIC = ESCUCHAR DESDE AHÍ, ESPACIO = PLAY / PAUSA)", 18, 95, 700, 14, juce::Justification::centredLeft);
+    g.drawText ("SOLO EL RISER  -  ASÍ SE VE LO QUE ESTÁS AJUSTANDO (SE MUEVE EN VIVO CON EL PUMP)", 18, 181, 560, 14, juce::Justification::centredLeft);
 
-    const auto tl = takeLane(), ol = outLane();
-    g.setColour (juce::Colour (0xff03051c)); g.fillRoundedRectangle (tl, 9.f); g.fillRoundedRectangle (ol, 9.f);
-    g.setColour (stroke.withAlpha (0.8f)); g.drawRoundedRectangle (tl, 9.f, 1.f); g.drawRoundedRectangle (ol, 9.f, 1.f);
+    const auto tl = takeLane(), ol = outLane(), rl = riserLane();
+    g.setColour (juce::Colour (0xff03051c)); g.fillRoundedRectangle (tl, 9.f); g.fillRoundedRectangle (ol, 9.f); g.fillRoundedRectangle (rl, 9.f);
+    g.setColour (stroke.withAlpha (0.8f)); g.drawRoundedRectangle (tl, 9.f, 1.f); g.drawRoundedRectangle (ol, 9.f, 1.f); g.drawRoundedRectangle (rl, 9.f, 1.f);
 
     const double t = juce::Time::getMillisecondCounterHiRes() * 0.001;
 
@@ -577,16 +611,30 @@ void WaveView::paint (juce::Graphics& g)
         for (size_t i = 0; i < ui.takeMax.size(); ++i) mxAbs = std::max ({ mxAbs, ui.takeMax[i], -ui.takeMin[i] });
         const float half = tl.getHeight() * 0.5f - 6.f, cy = tl.getCentreY();
         const int cols = (int) ui.takeMax.size();
-        const float colW = tl.getWidth() / (float) std::max (1, cols);
+        const double totalS = (double) ui.takeLen + (double) ui.out.pre;
+        const float colW = tl.getWidth() * (float) ((double) ui.takeLen / std::max (1.0, totalS)) / (float) std::max (1, cols);
         for (int c = 0; c < cols; ++c)
         {
             const size_t smp = (size_t) ((double) c / cols * (double) ui.takeLen);
-            bool inSel = smp >= ui.selA && smp <= ui.selB, inWord = false;
+            bool inSel = smp >= ui.selA && smp <= ui.selB, inWord = false, inExtra = false;
             for (auto& w : ui.words) if (smp >= w.a && smp <= w.b) { inWord = true; break; }
-            g.setColour (inSel ? juce::Colour (0xffe6f0ff) : inWord ? juce::Colour (0xff6f8fe6) : juce::Colour (0xff2a3a82));
-            const float x = tl.getX() + colW * (float) c;
+            for (auto& w : ui.extras) if (smp >= w.a && smp <= w.b) { inExtra = true; break; }
+            g.setColour (inSel ? juce::Colour (0xffe6f0ff) : inExtra ? juce::Colour (0xffc9f4ff) : inWord ? juce::Colour (0xff6f8fe6) : juce::Colour (0xff2a3a82));
+            const float x = sampleToX (smp);
             const float y0 = cy - ui.takeMax[(size_t) c] / mxAbs * half, y1 = cy - ui.takeMin[(size_t) c] / mxAbs * half;
             g.fillRect (x, y0, std::max (1.f, colW), std::max (1.f, y1 - y0));
+        }
+        {
+            int n = 2;
+            for (auto& w : ui.extras)
+            {
+                const float ex0 = sampleToX (w.a), ex1 = sampleToX (w.b);
+                const auto er = juce::Rectangle<float> (ex0, tl.getY() + 2.f, std::max (4.f, ex1 - ex0), tl.getHeight() - 4.f);
+                g.setColour (cyan.withAlpha (0.14f)); g.fillRoundedRectangle (er, 6.f);
+                g.setColour (cyan.withAlpha (0.9f)); g.drawRoundedRectangle (er, 6.f, 1.4f);
+                g.setFont (font (9.f, true));
+                g.drawText (juce::String (n++), (int) ex0 + 5, (int) tl.getY() + 4, 20, 12, juce::Justification::topLeft);
+            }
         }
         for (auto& w : ui.words)
         {
@@ -602,91 +650,111 @@ void WaveView::paint (juce::Graphics& g)
         g.fillRoundedRectangle (x0 - 2.f, tl.getCentreY() - 10.f, 4.f, 20.f, 2.f);
         g.fillRoundedRectangle (x1 - 2.f, tl.getCentreY() - 10.f, 4.f, 20.f, 2.f);
         g.setFont (font (9.f, true));
-        g.drawText ("SELECCIÓN  " + juce::String ((double) (ui.selB - ui.selA) / ui.sr, 2) + " s", (int) x0 + 6, (int) tl.getY() + 4, 140, 12, juce::Justification::topLeft);
+        g.drawText ((ui.extras.empty() ? juce::String ("SELECCIÓN  ") : juce::String ("1  ")) + juce::String ((double) (ui.selB - ui.selA) / ui.sr, 2) + " s", (int) x0 + 6, (int) tl.getY() + 4, 140, 12, juce::Justification::topLeft);
     }
 
-    // ---- output lane
-    if (ui.outLen > 0 && ! ui.outMax.empty())
+    // ---- example lane (take + riser) and riser-only lane: both follow the pump knobs live
+    const irk::Pump pump = proc.livePump();
+    const double sr = ui.sr > 0 ? ui.sr : 44100.0;
+    auto winGain = [&] (size_t start, size_t len, double s0, double s1) -> float
     {
-        float mxAbs = 1e-4f;
-        for (size_t i = 0; i < ui.outMax.size(); ++i) mxAbs = std::max ({ mxAbs, ui.outMax[i], -ui.outMin[i] });
-        const float half = ol.getHeight() * 0.5f - 6.f, cy = ol.getCentreY();
-        const int cols = (int) ui.outMax.size();
+        if (! pump.on) return 1.f;
+        float m = 0.f; bool any = false;
+        for (int k = 0; k < 8; ++k)
+        {
+            const double smp = s0 + (s1 - s0) * ((double) k + 0.5) / 8.0 - (double) start;
+            if (smp < 0.0 || smp >= (double) len) continue;
+            any = true;
+            m = std::max (m, irk::pumpGain (pump, smp, (double) len, sr));
+        }
+        return any ? m : 1.f;
+    };
+    auto drawEnv = [&] (juce::Rectangle<float> r, const std::vector<float>& hi, const std::vector<float>& lo, float mxAbs, float playX)
+    {
+        const int cols = (int) hi.size();
+        if (cols < 2) return;
+        const float half = r.getHeight() * 0.5f - 6.f, cy = r.getCentreY();
         juce::Path p;
         for (int c = 0; c < cols; ++c)
         {
-            const float x = ol.getX() + ol.getWidth() * (float) c / (float) (cols - 1);
-            const float y = cy - std::max (0.02f, ui.outMax[(size_t) c] / mxAbs) * half;
+            const float x = r.getX() + r.getWidth() * (float) c / (float) (cols - 1);
+            const float y = cy - std::max (0.02f, hi[(size_t) c] / mxAbs) * half;
             if (c == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
         }
         for (int c = cols - 1; c >= 0; --c)
         {
-            const float x = ol.getX() + ol.getWidth() * (float) c / (float) (cols - 1);
-            p.lineTo (x, cy - std::min (-0.02f, ui.outMin[(size_t) c] / mxAbs) * half);
+            const float x = r.getX() + r.getWidth() * (float) c / (float) (cols - 1);
+            p.lineTo (x, cy - std::min (-0.02f, lo[(size_t) c] / mxAbs) * half);
         }
         p.closeSubPath();
-
-        const float f = proc.previewFraction();
-        const bool playing = f >= 0.f;
-        const float px = ol.getX() + f * ol.getWidth();
         auto fillWith = [&] (float a)
         {
             g.setColour (accent.withAlpha (0.2f * a)); g.strokePath (p, juce::PathStrokeType (5.f));
-            g.setGradientFill (juce::ColourGradient (brand.withAlpha (0.65f * a), ol.getX(), 0.f, cyan.withAlpha (a), ol.getRight(), 0.f, false));
+            g.setGradientFill (juce::ColourGradient (brand.withAlpha (0.65f * a), r.getX(), 0.f, cyan.withAlpha (a), r.getRight(), 0.f, false));
             g.fillPath (p);
             g.setColour (juce::Colours::white.withAlpha (0.55f * a)); g.strokePath (p, juce::PathStrokeType (1.f));
         };
-        if (playing)
+        if (playX >= r.getX() && playX <= r.getRight())
         {
-            g.saveState();
-            g.reduceClipRegion (juce::Rectangle<int> ((int) ol.getX(), (int) ol.getY(), (int) (px - ol.getX()) + 1, (int) ol.getHeight()));
-            fillWith (1.f);
-            g.restoreState();
-            g.saveState();
-            g.reduceClipRegion (juce::Rectangle<int> ((int) px, (int) ol.getY(), (int) (ol.getRight() - px) + 1, (int) ol.getHeight()));
-            fillWith (0.38f);
-            g.restoreState();
+            g.saveState(); g.reduceClipRegion (juce::Rectangle<int> ((int) r.getX(), (int) r.getY(), (int) (playX - r.getX()) + 1, (int) r.getHeight())); fillWith (1.f); g.restoreState();
+            g.saveState(); g.reduceClipRegion (juce::Rectangle<int> ((int) playX, (int) r.getY(), (int) (r.getRight() - playX) + 1, (int) r.getHeight())); fillWith (0.4f); g.restoreState();
         }
-        else
+        else fillWith (1.f);
+    };
+    auto drawPlayhead = [&] (juce::Rectangle<float> r, float px, float cyv, float halfH)
+    {
+        juce::ColourGradient gl (cyan.withAlpha (0.f), px - 18.f, 0.f, cyan.withAlpha (0.f), px + 18.f, 0.f, false);
+        gl.addColour (0.5, cyan.withAlpha (0.45f));
+        g.setGradientFill (gl); g.fillRect (px - 18.f, r.getY() + 2.f, 36.f, r.getHeight() - 4.f);
+        g.setColour (juce::Colours::white); g.fillRect (px - 0.75f, r.getY() + 2.f, 1.5f, r.getHeight() - 4.f);
+        juce::Random rng ((int) (t * 14.0) + (int) r.getY());
+        for (int k = 0; k < 8; ++k)
         {
-            fillWith (1.f);
-            // idle shimmer sweeping across the riser
-            g.saveState();
-            g.reduceClipRegion (p);
-            const float sx = ol.getX() - 80.f + (float) std::fmod (t * 0.3, 1.0) * (ol.getWidth() + 160.f);
-            g.setGradientFill (juce::ColourGradient (juce::Colours::white.withAlpha (0.f), sx - 70.f, 0.f, juce::Colours::white.withAlpha (0.f), sx + 70.f, 0.f, false));
-            juce::ColourGradient sh (juce::Colours::white.withAlpha (0.f), sx - 70.f, 0.f, juce::Colours::white.withAlpha (0.f), sx + 70.f, 0.f, false);
-            sh.addColour (0.5, juce::Colours::white.withAlpha (0.22f));
-            g.setGradientFill (sh);
-            g.fillRect (ol);
-            g.restoreState();
+            const float sx2 = px + (rng.nextFloat() - 0.5f) * 26.f, sy = cyv + (rng.nextFloat() - 0.5f) * halfH * 1.7f;
+            const float sr2 = 0.8f + rng.nextFloat() * 1.8f;
+            g.setColour (juce::Colours::white.withAlpha (0.35f + 0.5f * rng.nextFloat()));
+            g.fillEllipse (sx2 - sr2, sy - sr2, sr2 * 2.f, sr2 * 2.f);
         }
+    };
 
-        if (playing)
+    const float f = proc.previewFraction();
+    const bool playing = f >= 0.f;
+
+    if (ui.out.len > 0 && ui.out.tlMax.size() > 1)
+    {
+        const int cols = (int) ui.out.tlMax.size();
+        std::vector<float> hi (ui.out.tlMax), lo (ui.out.tlMin);
+        const double total = (double) ui.out.len;
+        float mxAbs = 1e-4f;
+        for (int c = 0; c < cols; ++c)
         {
-            juce::ColourGradient gl (cyan.withAlpha (0.f), px - 18.f, 0.f, cyan.withAlpha (0.f), px + 18.f, 0.f, false);
-            gl.addColour (0.5, cyan.withAlpha (0.45f));
-            g.setGradientFill (gl); g.fillRect (px - 18.f, ol.getY() + 2.f, 36.f, ol.getHeight() - 4.f);
-            g.setColour (juce::Colours::white); g.fillRect (px - 0.75f, ol.getY() + 2.f, 1.5f, ol.getHeight() - 4.f);
-            juce::Random rng ((int) (t * 14.0));
-            for (int k = 0; k < 9; ++k)
+            const double s0 = total * c / cols, s1 = total * (c + 1) / cols;
+            for (auto& lv : ui.out.layers)
             {
-                const float sx2 = px + (rng.nextFloat() - 0.5f) * 26.f, sy = cy + (rng.nextFloat() - 0.5f) * half * 1.7f;
-                const float sr2 = 0.8f + rng.nextFloat() * 1.8f;
-                g.setColour (juce::Colours::white.withAlpha (0.35f + 0.5f * rng.nextFloat()));
-                g.fillEllipse (sx2 - sr2, sy - sr2, sr2 * 2.f, sr2 * 2.f);
+                const float env = lv.envTL[(size_t) c];
+                if (env <= 0.f) continue;
+                const float add = env * winGain (lv.start, lv.len, s0, s1);
+                hi[(size_t) c] += add; lo[(size_t) c] -= add;
+            }
+            mxAbs = std::max ({ mxAbs, hi[(size_t) c], -lo[(size_t) c] });
+        }
+        const float px = ol.getX() + f * ol.getWidth();
+        drawEnv (ol, hi, lo, mxAbs, playing ? px : -1.f);
+
+        for (auto& lv : ui.out.layers)
+        {   // each riser lands on its word
+            const float rx = ol.getX() + (float) ((double) lv.start / total) * ol.getWidth(), tx = ol.getX() + (float) ((double) lv.selStart / total) * ol.getWidth();
+            if (lv.selStart > lv.start + 1 && ui.out.pre + ui.takeLen >= lv.selStart)
+            {
+                g.setColour (cyan.withAlpha (0.10f)); g.fillRect (rx, ol.getY() + 2.f, tx - rx, ol.getHeight() - 4.f);
+                g.setColour (cyan.withAlpha (0.9f)); g.fillRect (tx - 0.5f, ol.getY() + 2.f, 1.f, ol.getHeight() - 4.f);
+                g.setFont (font (9.f, true));
+                if (tx - rx > 44.f) g.drawText ("RISER", (int) rx + 6, (int) ol.getY() + 4, 60, 12, juce::Justification::topLeft);
+                g.drawText ("TU PALABRA", (int) tx + 6, (int) ol.getY() + 4, 80, 12, juce::Justification::topLeft);
             }
         }
-        if (ui.selFrac >= 0.f)
-        {   // the riser lands on the selected word of the take
-            const float rx = ol.getX() + ui.riserFrac * ol.getWidth(), tx = ol.getX() + ui.selFrac * ol.getWidth();
-            g.setColour (cyan.withAlpha (0.10f)); g.fillRect (rx, ol.getY() + 2.f, tx - rx, ol.getHeight() - 4.f);
-            g.setColour (cyan.withAlpha (0.9f)); g.fillRect (tx - 0.5f, ol.getY() + 2.f, 1.f, ol.getHeight() - 4.f);
-            g.setFont (font (9.f, true));
-            if (tx - rx > 44.f) g.drawText ("RISER", (int) rx + 6, (int) ol.getY() + 4, 60, 12, juce::Justification::topLeft);
-            g.drawText ("TU PALABRA", (int) tx + 6, (int) ol.getY() + 4, 80, 12, juce::Justification::topLeft);
-        }
-        if (! playing)
+        if (playing) drawPlayhead (ol, px, ol.getCentreY(), ol.getHeight() * 0.5f - 6.f);
+        else
         {   // start marker (click / space plays from here)
             const float cx = ol.getX() + proc.cursorFraction() * ol.getWidth();
             g.setColour (juce::Colours::white.withAlpha (0.85f)); g.fillRect (cx - 0.75f, ol.getY() + 2.f, 1.5f, ol.getHeight() - 4.f);
@@ -696,24 +764,77 @@ void WaveView::paint (juce::Graphics& g)
         if (hoverX >= 0.f)
         {
             g.setColour (juce::Colours::white.withAlpha (0.35f)); g.fillRect (hoverX - 0.5f, ol.getY() + 2.f, 1.f, ol.getHeight() - 4.f);
-            const double secs = (double) ui.outLen / ui.sr * juce::jlimit (0.0, 1.0, (double) ((hoverX - ol.getX()) / ol.getWidth()));
+            const double secs = (double) ui.out.len / sr * juce::jlimit (0.0, 1.0, (double) ((hoverX - ol.getX()) / ol.getWidth()));
             g.setColour (juce::Colours::white); g.setFont (font (9.5f, true));
             g.drawText (juce::String (secs, 2) + " s", (int) hoverX + 5, (int) ol.getBottom() - 16, 60, 12, juce::Justification::centredLeft);
         }
         g.setColour (dim); g.setFont (font (9.5f, true));
-        g.drawText (juce::String ((double) ui.outLen / ui.sr, 2) + " s", ol.toNearestInt().reduced (8, 4), juce::Justification::topRight);
+        g.drawText (juce::String ((double) ui.out.len / sr, 2) + " s", ol.toNearestInt().reduced (8, 4), juce::Justification::topRight);
+
+        // ---- riser-only lane: one block per kept word
+        const int nl = (int) ui.out.layers.size();
+        const float gap = 8.f, sw = (rl.getWidth() - gap * (float) (nl - 1)) / (float) nl;
+        const size_t pos = proc.previewSample();
+        float mxAll = 1e-4f;
+        for (auto& lv : ui.out.layers) for (auto v : lv.envOwn) mxAll = std::max (mxAll, v);
+        for (int j = 0; j < nl; ++j)
+        {
+            const auto& lv = ui.out.layers[(size_t) j];
+            const juce::Rectangle<float> sl (rl.getX() + (sw + gap) * (float) j, rl.getY(), sw, rl.getHeight());
+            const int nc = (int) lv.envOwn.size();
+            std::vector<float> h2 ((size_t) nc), l2 ((size_t) nc);
+            for (int c = 0; c < nc; ++c)
+            {
+                const double s0 = (double) lv.len * c / nc, s1 = (double) lv.len * (c + 1) / nc;
+                const float v = lv.envOwn[(size_t) c] * winGain (0, lv.len, s0, s1);
+                h2[(size_t) c] = v; l2[(size_t) c] = -v;
+            }
+            const bool inside = playing && pos >= lv.start && pos < lv.start + lv.len;
+            const float pxr = inside ? sl.getX() + (float) ((double) (pos - lv.start) / (double) lv.len) * sl.getWidth() : -1.f;
+            drawEnv (sl, h2, l2, mxAll, pxr);
+            if (inside) drawPlayhead (sl, pxr, sl.getCentreY(), sl.getHeight() * 0.5f - 6.f);
+            if (nl > 1) { g.setColour (cyan); g.setFont (font (10.f, true)); g.drawText (juce::String (j + 1), (int) sl.getX() + 6, (int) sl.getY() + 3, 20, 12, juce::Justification::topLeft); }
+            g.setColour (dim); g.setFont (font (9.5f, true));
+            g.drawText (juce::String ((double) lv.len / sr, 2) + " s", sl.toNearestInt().reduced (8, 4), juce::Justification::topRight);
+        }
     }
     else
     {
-        g.setColour (stroke); g.drawLine (ol.getX() + 10.f, ol.getCentreY(), ol.getRight() - 10.f, ol.getCentreY(), 1.2f);
-        g.setColour (dim); g.setFont (font (10.5f, true));
-        g.drawText (ui.hasTake ? "GENERANDO..." : "AQUÍ APARECERÁ EL RISER", ol.toNearestInt(), juce::Justification::centred);
+        for (auto r : { ol, rl })
+        {
+            g.setColour (stroke); g.drawLine (r.getX() + 10.f, r.getCentreY(), r.getRight() - 10.f, r.getCentreY(), 1.2f);
+            g.setColour (dim); g.setFont (font (10.5f, true));
+            g.drawText (ui.hasTake ? "GENERANDO..." : "AQUÍ APARECERÁ EL RISER", r.toNearestInt(), juce::Justification::centred);
+        }
     }
     if (proc.isRendering() && ui.hasTake)
     {
         g.setColour (cyan); g.setFont (font (9.5f, true));
         g.drawText ("GENERANDO...", ol.toNearestInt().reduced (8, 4), juce::Justification::topLeft);
     }
+}
+
+// ================================================================================================
+// HelpDot: little "?" on a card, click for a full explanation
+// ================================================================================================
+HelpDot::HelpDot (const juce::String& t, const juce::String& b) : title (t), body (b)
+{
+    setHelp (*this, "AYUDA: haz clic en el ? para leer para qué sirve este bloque.");
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void HelpDot::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.5f);
+    g.setColour (hover ? cyan.withAlpha (0.35f) : accent.withAlpha (0.25f)); g.fillEllipse (r);
+    g.setColour (hover ? cyan : accent.brighter (0.3f)); g.drawEllipse (r, 1.4f);
+    g.setColour (juce::Colours::white); g.setFont (font (12.f, true));
+    g.drawText ("?", getLocalBounds(), juce::Justification::centred);
+}
+
+void HelpDot::mouseDown (const juce::MouseEvent&)
+{
+    juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, title, body, "Entendido");
 }
 
 // ================================================================================================
@@ -927,7 +1048,7 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
       modeSel (p.apvts, ids::mode, { "RISER", "STUTTERS" }),
       monitorSel (p.apvts, ids::monitor, { "SOLO PLUGIN", "CON TU MEZCLA", "ANTES / DESPUÉS" }),
       typeSel (p.apvts, ids::type), dragBtn (p), shapeView (p),
-      lengthSeg (p.apvts, ids::length, { "¼", "½", "¾", "1", "1½", "2", "3", "4", "6", "8" }),
+      lengthSeg (p.apvts, ids::length, { "1/4", "1/2", "3/4", "1", "1.5", "2", "3", "4", "6", "8" }),
       waveSel (p.apvts, ids::tremWave, { "ONDA", "TRIÁN.", "CUADR.", "PULSO", "SIDEC." }),
       rateSeg (p.apvts, ids::tremRate, { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64" })
 {
@@ -982,6 +1103,16 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
         "PAN: cuánto rebotan las repeticiones entre izquierda y derecha.");
     kRevLevel = std::make_unique<Knob> (A, ids::revLevel, "REVERB", fmtPct,
         "REVERB: cantidad de cola de reverb después de los stutters.");
+
+    for (auto* k : { kTremDepth.get(), kTremShape.get(), kTremAccel.get() }) k->setTicks (5);
+
+    const juce::String pumpTxt = "El PUMP hace que el riser 'respire': el volumen sube y baja al ritmo de tu BPM.\n\n- Dibujo: arrastra izquierda/derecha para cambiar la forma (suave a cuadrada) y arriba/abajo para la fuerza. Clic derecho = elegir forma (Onda, Triángulo, Cuadrada, Pulso, Sidechain).\n- VELOCIDAD: qué tan seguido pulsa (1/4 lento y pesado ... 1/64 muy rápido).\n- ACELERAR: los pulsos se van haciendo más rápidos hasta el final. Puedes moverlo mientras escuchas y se oye al instante.\n\nSe enciende solo al tocar cualquier control.";
+    const juce::String soundTxt = "Aquí se arma el riser desde tu palabra. Mientras mueves estas perillas mira la barra 'SOLO EL RISER': ahí cambia la onda.\n\n- TAMAÑO: tamaño de la reverb, o sea qué tan larga y envolvente es la cola.\n- TONO: color, de oscuro a brillante.\n- SUBIDA: cómo crece. Baja = parejo, alta = casi silencio y explota al final.\n- LARGO: cuánto dura el riser, en compases (1 = un compás). Más corto es más fácil de encajar antes de tu palabra.";
+    const juce::String riserTxt = "Detalles extra del riser (la onda de 'SOLO EL RISER' lo muestra):\n\n- SUBE TONO: cuánto sube de tono hasta el final. CURVA TONO solo actúa si SUBE TONO es mayor que 0.\n- BARRIDO: filtro que se abre. ADELGAZA: va quitando graves.\n- RUIDO: capa de ruido que sube. DRIVE: saturación. ANCHO: ancho estéreo.";
+    const juce::String fxTxt = "Efectos clásicos sobre el riser: PHASER (movimiento), CHORUS (grosor y ancho) y ECHO (eco ping-pong sincronizado al BPM). Enciende el que quieras y ajusta MIX.";
+    const juce::String outTxt = "CORTE GRAVES limpia los graves del resultado, VOLUMEN sube o baja la salida y CIERRE decide si el riser termina en seco (0%) o con un fundido suave.";
+    const std::pair<juce::String, juce::String> dd[] = { { "PUMP / ONDA", pumpTxt }, { "SONIDO DEL RISER", soundTxt }, { "RISER", riserTxt }, { "EFECTOS", fxTxt }, { "SALIDA", outTxt } };
+    for (auto& d : dd) { dots.push_back (std::make_unique<HelpDot> (d.first, d.second)); content.addAndMakeVisible (*dots.back()); }
 
     // touching any pump control switches the pump on by itself (no hunting for the ON button)
     for (auto* k : { kTremDepth.get(), kTremShape.get(), kTremAccel.get() }) k->onTouch = [this] { enablePump(); };
@@ -1051,9 +1182,15 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     setWantsKeyboardFocus (true);
 
     setResizable (true, true);
-    setResizeLimits (600, 647, 1500, 1617);
+    setResizeLimits (380, 446, 1500, 1757);
     getConstrainer()->setFixedAspectRatio ((double) W / (double) H);
-    setSize (W, H);
+    {   // open at a size that fits the screen (it can be shrunk much further by dragging the corner)
+        float sc = 0.8f;
+        if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+            sc = std::min ({ 0.8f, 0.88f * (float) d->userArea.getHeight() / (float) H, 0.95f * (float) d->userArea.getWidth() / (float) W });
+        sc = std::max (0.45f, sc);
+        setSize (juce::roundToInt ((float) W * sc), juce::roundToInt ((float) H * sc));
+    }
 
     lastStutter = ! stutterMode();   // force first layout
     applyMode();
@@ -1136,26 +1273,29 @@ void IrkRiserAudioProcessorEditor::layoutControls()
     presetSel.setBounds (596, 14, 226, 50);
     dice.setBounds (830, 17, 46, 44);
 
-    wave.setBounds (24, 86, 852, 216);
-    typeSel.setBounds (24 + 852 / 2 - 120, 90, 240, 24);
-    live.setBounds (24, 308, 852, 44);
+    wave.setBounds (24, 86, 852, 300);
+    typeSel.setBounds (24 + 852 - 252, 86 + 176, 240, 22);
+    live.setBounds (24, 392, 852, 44);
 
     // transport
-    captureBtn.setBounds (24, 360, 130, 38);
-    previewBtn.setBounds (160, 360, 120, 38);
-    clearBtn.setBounds (286, 360, 64, 38);
-    loopBtn.setBounds (358, 368, 88, 22);
-    dryBtn.setBounds (452, 368, 130, 22);
-    monitorSel.setBounds (590, 364, 244, 30);
-    helpBtn.setBounds (836, 360, 40, 38);
-    dragBtn.setBounds (24, 404, 852, 40);
-    helpOverlay.setBounds (24, 86, 852, 860);
+    const int ty = 444;
+    captureBtn.setBounds (24, ty, 130, 38);
+    previewBtn.setBounds (160, ty, 120, 38);
+    clearBtn.setBounds (286, ty, 64, 38);
+    loopBtn.setBounds (358, ty + 8, 88, 22);
+    dryBtn.setBounds (452, ty + 8, 130, 22);
+    monitorSel.setBounds (590, ty + 4, 244, 30);
+    helpBtn.setBounds (836, ty, 40, 38);
+    dragBtn.setBounds (24, ty + 44, 852, 40);
+    helpOverlay.setBounds (24, 86, 852, 940);
 
     // hero row: pump + sound
-    const int hy = 454, hh = 200;
+    const int hy = ty + 94, hh = 200;
     cards.push_back ({ "PUMP  /  ONDA", { 24, hy, 560, hh } });
-    cards.push_back ({ "SONIDO", { 596, hy, 280, hh } });
+    cards.push_back ({ "SONIDO DEL RISER", { 596, hy, 280, hh } });
     tremBtn.setBounds (24 + 560 - 104, hy + 6, 96, 22);
+    dots[0]->setBounds (24 + 560 - 132, hy + 7, 20, 20);
+    dots[1]->setBounds (596 + 280 - 30, hy + 7, 20, 20);
     shapeView.setBounds (38, hy + 34, 232, 80);
     waveSel.setBounds (38, hy + 120, 232, 26);
     captions.push_back ({ "VELOCIDAD", 38, hy + 152, 110 });
@@ -1169,11 +1309,13 @@ void IrkRiserAudioProcessorEditor::layoutControls()
     kBuild->setBounds (780, hy + 30, 88, 118);
     kRevLevel->setBounds (780, hy + 30, 88, 118);
     if (! st) captions.push_back ({ "LARGO (compases)", 606, hy + 152, 150 });
+    secsPos = { 740, hy + 152 };
     lengthSeg.setBounds (606, hy + 166, 262, 26);
 
     // riser / stutter row
-    const int ry = 664, rh = 134;
+    const int ry = hy + hh + 10, rh = 134;
     cards.push_back ({ st ? "STUTTER" : "RISER", { 24, ry, 852, rh } });
+    dots[2]->setBounds (24 + 852 - 30, ry + 7, 20, 20);
     kPitch->setBounds (38, ry + 30, 100, 94);  kCurve->setBounds (138, ry + 30, 100, 94); kSweep->setBounds (238, ry + 30, 100, 94);
     kHp->setBounds (338, ry + 30, 100, 94);    kNoise->setBounds (438, ry + 30, 100, 94); kDrive->setBounds (538, ry + 30, 100, 94);
     kWidth->setBounds (638, ry + 30, 100, 94);
@@ -1185,9 +1327,11 @@ void IrkRiserAudioProcessorEditor::layoutControls()
     kPan->setBounds (370, ry + 30, 100, 94);     kDriveS->setBounds (470, ry + 30, 100, 94);
 
     // effects + output row
-    const int ey = 808, eh = 112;
+    const int ey = ry + rh + 10, eh = 112;
     cards.push_back ({ "PHASER  /  CHORUS  /  ECHO", { 24, ey, 560, eh } });
     cards.push_back ({ "SALIDA", { 596, ey, 280, eh } });
+    dots[3]->setBounds (24 + 560 - 30, ey + 7, 20, 20);
+    dots[4]->setBounds (596 + 280 - 30, ey + 7, 20, 20);
     phaserBtn.setBounds (38, ey + 40, 84, 22);  kPhaserMix->setBounds (124, ey + 28, 70, 80);
     chorusBtn.setBounds (220, ey + 40, 84, 22); kChorusMix->setBounds (306, ey + 28, 70, 80);
     echoBtn.setBounds (402, ey + 40, 84, 22);   kEchoMix->setBounds (488, ey + 28, 70, 80);
@@ -1228,7 +1372,7 @@ void IrkRiserAudioProcessorEditor::paint (juce::Graphics& g)
         static const double beats[10] = { 1, 2, 3, 4, 6, 8, 12, 16, 24, 32 };
         const double secs = beats[juce::jlimit (0, 9, (int) proc.apvts.getRawParameterValue (ids::length)->load())] * 60.0 / std::max (20.0, proc.effectiveBpm());
         g.setColour (cyan); g.setFont (font (9.5f, true));
-        g.drawText ("= " + juce::String (secs, 1) + " s", 740, 454 + 152, 128, 12, juce::Justification::centredRight);
+        g.drawText ("= " + juce::String (secs, 1) + " s", secsPos.x, secsPos.y, 128, 12, juce::Justification::centredRight);
     }
     // help bar
     const juce::Rectangle<float> hb (24.f, (float) helpY, 852.f, 30.f);
@@ -1239,7 +1383,7 @@ void IrkRiserAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFont (font (10.5f, true));
     g.drawFittedText (helpText, (int) hb.getX() + 22, (int) hb.getY(), 700, 30, juce::Justification::centredLeft, 2);
     g.setColour (dim); g.setFont (font (9.f, true));
-    g.drawText ("IRK RISER v0.4", (int) hb.getRight() - 120, (int) hb.getY(), 110, 30, juce::Justification::centredRight);
+    g.drawText ("IRK RISER v0.5", (int) hb.getRight() - 120, (int) hb.getY(), 110, 30, juce::Justification::centredRight);
 }
 
 void IrkRiserAudioProcessorEditor::timerCallback()
@@ -1260,6 +1404,7 @@ void IrkRiserAudioProcessorEditor::timerCallback()
     previewBtn.setButtonText (prev ? "PAUSA" : "ESCUCHAR");
     previewBtn.setColour (juce::TextButton::buttonColourId, prev ? juce::Colour (0xffb8862a) : juce::Colour (0xff1c8f6a));
     previewBtn.setEnabled (proc.hasOutput());
+    shapeView.repaint();
     dragBtn.repaint();
     bpmBox.repaint();
     presetSel.repaint();

@@ -154,30 +154,42 @@ void IrkRiserAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         capPos = pos;
     }
 
-    // ---- preview of the generated riser
+    // ---- preview: take + risers, with the pump applied live (so its knobs can be played with while listening)
     if (previewing.load())
     {
         const int mm = (int) getf (ids::monitor);
         const bool loopOn = getf (ids::loop) > 0.5f;
+        const irk::Pump pump = livePump();
         const juce::ScopedTryLock tl (outLock);
         if (tl.isLocked())
         {
-            const irk::Buf& pb = (mm == 2 && ! baBuf.empty()) ? baBuf : outBuf;
-            if (pb.empty()) previewing = false;
+            const size_t total = outLenAtomic.load();
+            if (total == 0) previewing = false;
             else
             {
                 if (mm != 1) buffer.clear();
                 size_t pos = previewPos.load();
                 float* oL = buffer.getWritePointer (0);
                 float* oR = buffer.getWritePointer (nch > 1 ? 1 : 0);
+                const double sampleRate = takeSr;
                 for (int i = 0; i < n; ++i)
                 {
-                    if (pos >= pb.size())
+                    if (pos >= total)
                     {
                         if (loopOn) pos = 0; else { previewing = false; break; }
                     }
-                    oL[i] += pb.l[pos];
-                    if (nch > 1) oR[i] += pb.r[pos];
+                    float l = pos < timeBuf.size() ? timeBuf.l[pos] : 0.f, r = pos < timeBuf.size() ? timeBuf.r[pos] : 0.f;
+                    for (size_t k = 0; k < layers.size() && k < 8; ++k)
+                    {
+                        const auto& ly = layers[k];
+                        if (pos < ly.start || pos >= ly.start + ly.len) continue;
+                        const size_t idx = pos - ly.start;
+                        const float g = irk::pumpGain (pump, (double) idx, (double) ly.len, sampleRate);
+                        gSm[k] += (g - gSm[k]) * 0.08f;                 // tiny smoothing so live changes never click
+                        l += ly.data.l[idx] * gSm[k]; r += ly.data.r[idx] * gSm[k];
+                    }
+                    oL[i] += std::clamp (l, -1.f, 1.f);
+                    if (nch > 1) oR[i] += std::clamp (r, -1.f, 1.f);
                     ++pos;
                 }
                 previewPos = pos;
@@ -208,10 +220,42 @@ void IrkRiserAudioProcessor::readScope (float* dst, int n) const
     for (int i = n - 1; i >= 0; --i) { w = (w - 1) & (kScope - 1); dst[i] = scopeBuf[w]; }
 }
 
+irk::Pump IrkRiserAudioProcessor::livePump() const
+{
+    irk::Params p;
+    p.mode = getf (ids::mode) > 0.5f ? irk::Mode::Stutter : irk::Mode::Riser;
+    p.type = (irk::Type) juce::jlimit (0, 5, (int) getf (ids::type));
+    p.bpm = std::max (20.0, effBpm.load());
+    p.tremOn = getf (ids::tremOn) > 0.5f;
+    p.tremRateBeats = rateBeatsTable[juce::jlimit (0, 6, (int) getf (ids::tremRate))];
+    p.tremDepth = getf (ids::tremDepth); p.tremAccel = getf (ids::tremAccel);
+    p.tremWave = juce::jlimit (0, 4, (int) getf (ids::tremWave)); p.tremShape = getf (ids::tremShape);
+    return irk::pumpOf (p);
+}
+
+void IrkRiserAudioProcessor::toggleExtraWord (size_t sample)
+{
+    {
+        juce::ScopedLock sl (dataLock);
+        if (! take) return;
+        const irk::Seg* hit = nullptr;
+        for (auto& w : words) if (sample >= w.a && sample <= w.b) { hit = &w; break; }
+        if (hit == nullptr) return;
+        if (hit->a == selA && hit->b == selB) return;           // already the main one
+        bool removed = false;
+        for (size_t k = 0; k < extras.size(); ++k)
+            if (extras[k].a == hit->a && extras[k].b == hit->b) { extras.erase (extras.begin() + (long) k); removed = true; break; }
+        if (! removed && extras.size() < 3) extras.push_back (*hit);
+        cursorUser = false;
+    }
+    autoPreview = true;
+    renderPending = true;
+    uiVersion++;
+}
+
 void IrkRiserAudioProcessor::seekPreview (float f)
 {
-    const int mm = (int) getf (ids::monitor);
-    const size_t len = (mm == 2 && baLenAtomic.load() > 0) ? baLenAtomic.load() : outLenAtomic.load();
+    const size_t len = outLenAtomic.load();
     if (len == 0) return;
     cursor = juce::jlimit (0.f, 0.999f, f);
     cursorUser = true;
@@ -241,11 +285,11 @@ void IrkRiserAudioProcessor::clearTake()
     {
         juce::ScopedLock sl (dataLock);
         take.reset(); words.clear(); selA = selB = 0; takeMin.clear(); takeMax.clear();
-        outMinV.clear(); outMaxV.clear();
+        extras.clear(); outView = OutView();
     }
     {
         juce::ScopedLock sl (outLock);
-        outBuf.clear(); baBuf.clear(); expBuf.clear(); outLenAtomic = 0; baLenAtomic = 0;
+        timeBuf.clear(); layers.clear(); expBuf.clear(); outLenAtomic = 0;
     }
     uiVersion++;
 }
@@ -261,6 +305,7 @@ void IrkRiserAudioProcessor::setTake (irk::Buf&& b)
         take = std::make_shared<const irk::Buf> (std::move (b));
         words = std::move (words2);
         selA = sel.a; selB = sel.b;
+        extras.clear();
         cursorUser = false;
         takeMin = std::move (mn); takeMax = std::move (mx);
         takeSr = sr;
@@ -322,6 +367,7 @@ void IrkRiserAudioProcessor::setSelection (size_t a, size_t b)
         b = std::min (b, take->size());
         if (b <= a + 64) return;
         selA = a; selB = b;
+        extras.clear();
         cursorUser = false;
     }
     renderPending = true;
@@ -387,78 +433,137 @@ void IrkRiserAudioProcessor::doAnalyze()
     setTake (std::move (b));
 }
 
+static std::vector<float> envOf (const irk::Buf& b, size_t start, size_t total, bool timeline)
+{
+    // max |sample| per column, either over the whole timeline (columns outside the buffer stay 0) or over the buffer itself
+    std::vector<float> e ((size_t) kPeakCols, 0.f);
+    const size_t span = timeline ? std::max<size_t> (1, total) : std::max<size_t> (1, b.size());
+    for (int c = 0; c < kPeakCols; ++c)
+    {
+        const size_t a0 = (size_t) ((double) span * c / kPeakCols), a1 = std::max (a0 + 1, (size_t) ((double) span * (c + 1) / kPeakCols));
+        const size_t lo = timeline ? std::max (a0, start) : a0, hi = timeline ? std::min (a1, start + b.size()) : std::min (a1, b.size());
+        float m = 0.f;
+        for (size_t i = lo; i < hi; ++i)
+        {
+            const size_t k = timeline ? i - start : i;
+            m = std::max (m, 0.5f * (std::fabs (b.l[k]) + std::fabs (b.r[k])));
+        }
+        e[(size_t) c] = m;
+    }
+    return e;
+}
+
 void IrkRiserAudioProcessor::doRender()
 {
     std::shared_ptr<const irk::Buf> t;
     size_t a, b;
+    std::vector<irk::Seg> ex;
     {
         juce::ScopedLock sl (dataLock);
-        t = take; a = selA; b = selB;
+        t = take; a = selA; b = selB; ex = extras;
     }
     if (! t) return;
-    const irk::Params p = buildParams();
-    irk::Buf o = irk::render (*t, a, b, p, takeSr);
-    const bool ctxOn = getf (ids::dryEnd) > 0.5f && p.mode == irk::Mode::Riser && ! o.empty();
+    irk::Params p = buildParams();
+    p.tremExternal = true;                                  // the pump is applied live while playing
+    const bool riserMode = p.mode == irk::Mode::Riser;
+    const bool ctxOn = getf (ids::dryEnd) > 0.5f && riserMode;
+    const int mm = (int) getf (ids::monitor);
+    const size_t nTake = t->size();
 
-    irk::Buf expo = o, view, ba;
-    size_t riserStart = (size_t) -1, selStart = 0;
+    std::vector<irk::Seg> segs { { a, b } };
+    if (ctxOn) for (auto& e : ex) segs.push_back (e);
+
+    std::vector<irk::Buf> risers;
+    for (auto& sg : segs) { auto r = irk::render (*t, sg.a, sg.b, p, takeSr); if (! r.empty()) risers.push_back (std::move (r)); }
+    if (risers.empty()) return;
+
+    irk::Buf tb;
+    std::vector<Layer> ly (risers.size());
+    std::vector<size_t> selStarts (risers.size(), 0);
+    size_t total = 0, pre = 0;
+
     if (ctxOn)
     {
-        // full take with the riser mixed in so that it lands exactly on the selected word
-        const size_t L = o.size(), nTake = t->size();
-        const size_t pre = L > a ? L - a : 0;
-        riserStart = pre + a - L; selStart = pre + a;
-        view.resize (pre + nTake);
-        for (size_t i = 0; i < nTake; ++i) { view.l[pre + i] = t->l[i]; view.r[pre + i] = t->r[i]; }
-        float selPk = 0.f;
-        for (size_t i = a; i < std::min (b, nTake); ++i) selPk = std::max ({ selPk, std::fabs (t->l[i]), std::fabs (t->r[i]) });
-        const float gain = selPk > 1e-4f ? selPk / 0.89f : 1.f;
+        // full take with the risers landing exactly on their words
+        for (size_t j = 0; j < risers.size(); ++j) pre = std::max (pre, risers[j].size() > segs[j].a ? risers[j].size() - segs[j].a : (size_t) 0);
+        total = pre + nTake;
+        tb.resize (total);
+        for (size_t i = 0; i < nTake; ++i) { tb.l[pre + i] = t->l[i]; tb.r[pre + i] = t->r[i]; }
         const size_t nOut = (size_t) (0.030 * takeSr), nIn = (size_t) (0.006 * takeSr);
-        for (size_t i = 0; i < L; ++i)
+        for (size_t j = 0; j < risers.size(); ++j)
         {
-            float g = gain;
-            if (i < nIn) g *= 0.5f * (1.f - std::cos (juce::MathConstants<float>::pi * (float) i / (float) nIn));
-            if (i + nOut >= L) g *= 0.5f * (1.f + std::cos (juce::MathConstants<float>::pi * (float) (i + nOut - L) / (float) nOut));
-            view.l[riserStart + i] += o.l[i] * g; view.r[riserStart + i] += o.r[i] * g;
+            const size_t L = risers[j].size();
+            float selPk = 0.f;
+            for (size_t i = segs[j].a; i < std::min (segs[j].b, nTake); ++i) selPk = std::max ({ selPk, std::fabs (t->l[i]), std::fabs (t->r[i]) });
+            const float gain = selPk > 1e-4f ? selPk / 0.89f : 1.f;
+            ly[j].start = pre + segs[j].a - L; ly[j].len = L; selStarts[j] = pre + segs[j].a;
+            ly[j].data = risers[j];
+            for (size_t i = 0; i < L; ++i)
+            {
+                float g = gain;
+                if (i < nIn) g *= 0.5f * (1.f - std::cos (juce::MathConstants<float>::pi * (float) i / (float) nIn));
+                if (i + nOut >= L) g *= 0.5f * (1.f + std::cos (juce::MathConstants<float>::pi * (float) (i + nOut - L) / (float) nOut));
+                ly[j].data.l[i] *= g; ly[j].data.r[i] *= g;
+            }
         }
-        float pk = 0.f;
-        for (size_t i = 0; i < view.size(); ++i) pk = std::max ({ pk, std::fabs (view.l[i]), std::fabs (view.r[i]) });
-        if (pk > 0.95f) { const float k = 0.95f / pk; for (size_t i = 0; i < view.size(); ++i) { view.l[i] *= k; view.r[i] *= k; } }
+        // headroom: worst case (no pump) must not clip
+        irk::Buf worst = tb;
+        for (auto& l : ly) for (size_t i = 0; i < l.len; ++i) { worst.l[l.start + i] += l.data.l[i]; worst.r[l.start + i] += l.data.r[i]; }
+        const float pk = irk::detail::peakOf (worst);
+        if (pk > 0.95f) { const float k = 0.95f / pk; for (auto& l : ly) for (size_t i = 0; i < l.len; ++i) { l.data.l[i] *= k; l.data.r[i] *= k; } for (size_t i = 0; i < tb.size(); ++i) { tb.l[i] *= k; tb.r[i] *= k; } }
+    }
+    else if (riserMode && mm == 2)
+    {
+        irk::Buf dry = irk::slice (*t, a, b);
+        const float pk = irk::detail::peakOf (dry);
+        if (pk > 1e-6f) for (size_t i = 0; i < dry.size(); ++i) { dry.l[i] *= 0.89f / pk; dry.r[i] *= 0.89f / pk; }
+        irk::detail::fadeEdges (dry, 96, 192);
+        const size_t gap = (size_t) (0.35 * takeSr);
+        total = dry.size() + gap + risers[0].size();
+        tb.resize (total);
+        irk::detail::addInto (tb, dry, 0);
+        ly.resize (1);
+        ly[0].start = dry.size() + gap; ly[0].len = risers[0].size(); ly[0].data = risers[0]; selStarts[0] = 0;
     }
     else
     {
-        view = o;
-        if (! o.empty() && p.mode == irk::Mode::Riser)
-        {
-            irk::Buf dry = irk::slice (*t, a, b);
-            const float pk = irk::detail::peakOf (dry);
-            if (pk > 1e-6f) for (size_t i = 0; i < dry.size(); ++i) { dry.l[i] *= 0.89f / pk; dry.r[i] *= 0.89f / pk; }
-            irk::detail::fadeEdges (dry, 96, 192);
-            const size_t gap = (size_t) (0.35 * takeSr);
-            ba.resize (dry.size() + gap + o.size());
-            irk::detail::addInto (ba, dry, 0);
-            irk::detail::addInto (ba, o, dry.size() + gap);
-        }
+        total = risers[0].size();
+        ly.resize (1);
+        ly[0].start = 0; ly[0].len = total; ly[0].data = risers[0]; selStarts[0] = 0;
     }
-    o = std::move (view);
-    std::vector<float> mn, mx;
-    peaksOf (o, mn, mx);
+
+    OutView ov;
+    ov.len = total; ov.pre = pre;
+    peaksOf (tb, ov.tlMin, ov.tlMax);
+    for (size_t j = 0; j < ly.size(); ++j)
+    {
+        LayerView lv;
+        lv.start = ly[j].start; lv.len = ly[j].len; lv.selStart = selStarts[j];
+        lv.envTL = envOf (ly[j].data, ly[j].start, total, true);
+        lv.envOwn = envOf (ly[j].data, 0, 0, false);
+        ov.layers.push_back (std::move (lv));
+    }
+    irk::Buf prim = risers[0];
+
     {
         juce::ScopedLock sl (outLock);
-        outBuf.l.swap (o.l); outBuf.r.swap (o.r);
-        baBuf.l.swap (ba.l); baBuf.r.swap (ba.r);
-        expBuf = std::move (expo);
-        riserStartAtomic = riserStart; selStartAtomic = selStart;
-        outLenAtomic = outBuf.size(); baLenAtomic = baBuf.size();
-        if (previewPos.load() >= std::max (outBuf.size(), baBuf.size())) previewPos = 0;
-        if (ctxOn && ! cursorUser.load())
-            cursor = std::max (0.f, (float) ((double) riserStart - 0.6 * takeSr) / (float) std::max<size_t> (1, outBuf.size()));
-        else if (! ctxOn && ! cursorUser.load()) cursor = 0.f;
-        if (outLenAtomic.load() > 0 && autoPreview.exchange (false)) { previewPos = (size_t) ((double) cursor.load() * (double) outBuf.size()); previewing = true; }
+        timeBuf = std::move (tb);
+        layers = std::move (ly);
+        expBuf = std::move (prim);
+        outLenAtomic = total;
+        std::fill (std::begin (gSm), std::end (gSm), 1.f);
+        if (previewPos.load() >= total) previewPos = 0;
+        if (! cursorUser.load())
+        {
+            size_t first = layers.empty() ? 0 : layers[0].start;
+            for (auto& l : layers) first = std::min (first, l.start);
+            cursor = ctxOn ? std::max (0.f, (float) ((double) first - 0.6 * takeSr) / (float) std::max<size_t> (1, total)) : 0.f;
+        }
+        if (autoPreview.exchange (false)) { previewPos = (size_t) ((double) cursor.load() * (double) total); previewing = true; }
     }
     {
         juce::ScopedLock sl (dataLock);
-        outMinV = std::move (mn); outMaxV = std::move (mx);
+        outView = std::move (ov);
     }
     uiVersion++;
 }
@@ -479,10 +584,7 @@ void IrkRiserAudioProcessor::togglePlay()
 
 float IrkRiserAudioProcessor::previewFraction() const
 {
-    const juce::ScopedTryLock tl (outLock);
-    if (! tl.isLocked()) return -1.f;
-    const int mm = (int) getf (ids::monitor);
-    const size_t len = (mm == 2 && ! baBuf.empty()) ? baBuf.size() : outBuf.size();
+    const size_t len = outLenAtomic.load();
     if (len == 0 || ! previewing.load()) return -1.f;
     return (float) ((double) previewPos.load() / (double) len);
 }
@@ -504,8 +606,22 @@ bool IrkRiserAudioProcessor::exportWav (const juce::File& dest) const
     irk::Buf copy;
     {
         const juce::ScopedLock sl (outLock);
-        copy = outBuf;
-        if (! expBuf.empty()) copy = expBuf;                // riser only: the vocal is already in the DAW
+        copy = expBuf;                                      // primary riser alone: the vocal is already in the DAW
+    }
+    if (! copy.empty())
+    {   // bake the pump in, keeping the loudness of the riser
+        const irk::Pump pump = livePump();
+        if (pump.on)
+        {
+            const float before = irk::detail::peakOf (copy);
+            for (size_t i = 0; i < copy.size(); ++i)
+            {
+                const float g = irk::pumpGain (pump, (double) i, (double) copy.size(), takeSr);
+                copy.l[i] *= g; copy.r[i] *= g;
+            }
+            const float after = irk::detail::peakOf (copy);
+            if (after > 1e-6f) for (size_t i = 0; i < copy.size(); ++i) { copy.l[i] *= before / after; copy.r[i] *= before / after; }
+        }
     }
     if (copy.empty()) return false;
     dest.deleteFile();
@@ -526,15 +642,9 @@ IrkRiserAudioProcessor::UiSnapshot IrkRiserAudioProcessor::getUi() const
     UiSnapshot s;
     {
         const juce::ScopedLock sl (dataLock);
-        s.takeMin = takeMin; s.takeMax = takeMax; s.outMin = outMinV; s.outMax = outMaxV;
+        s.takeMin = takeMin; s.takeMax = takeMax; s.out = outView; s.extras = extras;
         s.words = words; s.selA = selA; s.selB = selB; s.sr = takeSr;
         s.hasTake = take != nullptr; s.takeLen = take ? take->size() : 0;
-    }
-    s.outLen = outLenAtomic.load();
-    if (s.outLen > 0 && riserStartAtomic.load() != (size_t) -1)
-    {
-        s.selFrac = (float) ((double) selStartAtomic.load() / (double) s.outLen);
-        s.riserFrac = (float) ((double) riserStartAtomic.load() / (double) s.outLen);
     }
     return s;
 }

@@ -44,6 +44,7 @@ public:
     Knob (juce::AudioProcessorValueTreeState& apvts, const juce::String& id, const juce::String& title,
           std::function<juce::String (double)> fmt, const juce::String& help);
     void resized() override;
+    void setTicks (int n);                         // dots around the knob (useful stops)
     std::function<void()> onTouch;                 // called when the user starts dragging
 private:
     juce::Slider slider;
@@ -164,12 +165,14 @@ public:
 private:
     IrkRiserAudioProcessor& proc;
     IrkRiserAudioProcessor::UiSnapshot ui;
-    juce::Rectangle<float> takeLane() const { return { 10.f, 30.f, (float) getWidth() - 20.f, 92.f }; }
-    juce::Rectangle<float> outLane() const { return { 10.f, 134.f, (float) getWidth() - 20.f, (float) getHeight() - 144.f }; }
+    juce::Rectangle<float> takeLane() const { return { 10.f, 26.f, (float) getWidth() - 20.f, 64.f }; }
+    juce::Rectangle<float> outLane() const { return { 10.f, 112.f, (float) getWidth() - 20.f, 64.f }; }
+    juce::Rectangle<float> riserLane() const { return { 10.f, 198.f, (float) getWidth() - 20.f, (float) getHeight() - 208.f }; }
     float sampleToX (size_t s) const;
     size_t xToSample (float x) const;
     void seekTo (float x);
-    enum class Drag { None, A, B, New, Seek } drag = Drag::None;
+    void seekRiser (float x);
+    enum class Drag { None, A, B, New, Seek, SeekRiser } drag = Drag::None;
     size_t anchor = 0;
     bool moved = false;
     float hoverX = -1.f;
@@ -190,6 +193,19 @@ private:
     float startShape = 0.f, startDepth = 0.f;
     void setParam (const juce::String& id, float plain);
     float getParam (const juce::String& id) const;
+};
+
+class HelpDot : public juce::Component
+{
+public:
+    HelpDot (const juce::String& title, const juce::String& body);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+private:
+    juce::String title, body;
+    bool hover = false;
 };
 
 class DragButton : public juce::Component
@@ -263,6 +279,8 @@ private:
     juce::ToggleButton loopBtn { "REPETIR" }, hostBtn { "DAW" }, dryBtn { "CON TU TOMA" }, tremBtn { "ON" },
         phaserBtn { "PHASER" }, chorusBtn { "CHORUS" }, echoBtn { "ECHO" }, reverseBtn { "REVERSE" }, accelBtn { "ACCEL x2" };
     juce::ComboBox rateBox;
+    std::vector<std::unique_ptr<HelpDot>> dots;
+    juce::Point<int> secsPos;
     ShapeView shapeView;
     Segmented lengthSeg, waveSel, rateSeg;
 
@@ -278,7 +296,7 @@ private:
     bool lastStutter = false;
     float scale = 1.f;
     juce::String helpText;
-    static constexpr int W = 900, H = 970, helpY = 928;
+    static constexpr int W = 900, H = 1054, helpY = 1012;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IrkRiserAudioProcessorEditor)
 };

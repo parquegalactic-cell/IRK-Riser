@@ -61,6 +61,7 @@ struct Params
     double tremRateBeats = 0.25;   // note length in beats
     float tremDepth = 0.5f;
     float tremAccel = 0.f;         // 0..1  rate acceleration over the riser
+    bool  tremExternal = false;    // pump is applied later (live, by the plugin) instead of baked in
     int   tremWave = 0;            // 0 wave, 1 triangle, 2 square, 3 pulse, 4 sidechain
     float tremShape = 0.35f;       // 0 = soft sine wave .. 1 = hard gate
 
@@ -720,6 +721,27 @@ inline Buf renderRiser (const Buf& s, const Params& p, double sr)
 
 struct RenderInfo { size_t takeStart = 0, takeLen = 0; };
 
+// ---- pump (tremolo) as a stateless gain curve, so it can be applied live while previewing and drawn by the UI
+struct Pump { bool on = false; int wave = 0; float shape = 0.35f, depth = 0.5f, accel = 0.f; double baseHz = 1.0; };
+
+inline Pump pumpOf (const Params& p)
+{
+    Pump q;
+    q.on = p.tremOn; q.wave = p.tremWave; q.shape = p.tremShape; q.depth = p.tremDepth; q.accel = p.tremAccel;
+    if (p.mode == Mode::Riser && p.type == Type::GatedPulse && ! p.tremOn) { q.on = true; q.depth = std::max (0.85f, p.tremDepth); q.accel = std::max (0.6f, p.tremAccel); }
+    q.baseHz = (p.bpm / 60.0) / std::max (0.03125, p.tremRateBeats);
+    return q;
+}
+
+// i = sample index inside the riser, L = riser length in samples
+inline float pumpGain (const Pump& q, double i, double L, double sr)
+{
+    if (! q.on) return 1.f;
+    const double ph = q.baseHz * (i + 7.0 * q.accel * i * i * i / (3.0 * std::max (1.0, L) * std::max (1.0, L))) / sr;
+    const float s = detail::tremShaped (q.wave, ph - std::floor (ph), q.shape);
+    return 1.f - q.depth * 0.5f * (1.f - s);
+}
+
 // Full pipeline: take + selection -> finished stereo riser / stutter.
 // With dryAtEnd the dry word follows the riser immediately (riser length is tempo-synced, so the word lands on the beat).
 inline Buf render (const Buf& take, size_t selA, size_t selB, const Params& p, double sr, RenderInfo* info = nullptr)
@@ -749,7 +771,7 @@ inline Buf render (const Buf& take, size_t selA, size_t selB, const Params& p, d
     {   // the gate is the character of this type
         q.tremOn = true; q.tremDepth = std::max (0.85f, p.tremDepth); q.tremAccel = std::max (0.6f, p.tremAccel);
     }
-    if (q.tremOn) detail::applyTremolo (out, q, sr);
+    if (q.tremOn && ! p.tremExternal) detail::applyTremolo (out, q, sr);
     detail::applyDrive (out, p.drive);
 
     if (p.mode == Mode::Riser && p.dryAtEnd)

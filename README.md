@@ -43,3 +43,12 @@ VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabr
 - **LARGO** en compases con botones (¼ ... 8) y los segundos que dura; por defecto 1 compás.
 - Botón **ARRASTRAR AL DAW** grande a todo lo ancho.
 - Textos de funcionamiento en español.
+
+## Novedades v0.5
+- Ventana mucho más chica posible (mínimo ~40 %) y abre ajustada a tu pantalla.
+- Tercera barra **SOLO EL RISER**: la onda del riser sola, con el pump moviéndose en vivo.
+- **Shift / Ctrl + clic** en palabras: mantiene varias encendidas; cada una recibe su riser en el ejemplo y se ven por separado abajo.
+- El pump (velocidad, fuerza, forma, acelerar) ahora se aplica **en vivo** mientras suena; las perillas tienen puntitos de referencia.
+- Arreglado: el dibujo de la forma no se actualizaba (ahora se repinta siempre).
+- Botones **?** en cada bloque explicando para qué sirve; selector de LARGO con números legibles.
+- Las tres barras de onda ahora van alineadas en el tiempo.
