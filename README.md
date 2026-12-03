@@ -1,0 +1,24 @@
+# IRK Riser (v0.1) — IRK.STUDIOS
+
+VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabra elegida genera risers
+(reverse reverb, shimmer, stutter build, granular, gated, tape rise) o stutters. Lo arrastras al DAW como WAV.
+
+## Compilar el VST3 con GitHub Actions
+1. Crea un repo nuevo en GitHub y sube todo el contenido de esta carpeta (incluida `.github/`).
+2. Pestaña **Actions** -> workflow **Build IRK Riser** (corre solo con cada push, o con *Run workflow*).
+3. Al terminar, descarga el artifact **IRK-Riser-VST3-Windows** y copia `IRK Riser.vst3` a
+   `C:\Program Files\Common Files\VST3\`. En FL Studio: *Options -> Manage plugins -> Find installed plugins*.
+
+## Uso
+1. Pon el plugin en un mixer insert (o en el canal de la voz). Sube BPM auto desde el host (HOST), o arrastra la caja BPM.
+2. **CAPTURE** -> dale play a la voz en tu DAW -> **STOP**. Tambien puedes arrastrar un audio al plugin.
+3. Aparecen las palabras detectadas: clic en una, o arrastra para elegir una region (puedes ajustar los bordes).
+4. El riser se genera solo y se escucha (PREVIEW). Cambia tipo (flechas sobre la onda), largo (beats/compases), reverb, pitch, sweep, noise, tremolo, phaser, chorus, low cut.
+5. **DRAG TO DAW**: arrastra el boton a la playlist (doble clic = guardar WAV). El largo ya esta sincronizado al BPM: termina justo donde cae el beat si lo alineas.
+6. Modo **STUTTERS**: repeticiones, rate (1/4..1/64), fade in, pan, reverse, aceleracion y reverb.
+7. Monitor: VOX ONLY (solo el riser), WITH BEAT (riser + tu mezcla), BEFORE / AFTER (palabra seca y luego riser).
+
+## Estructura
+- `Source/dsp/IrkEngine.h` motor de audio (C++ puro, sin JUCE). `tests/engine_test.cpp` lo prueba offline.
+- `Source/PluginProcessor.*` captura, render en hilo aparte, presets, estado (la toma se guarda con el proyecto).
+- `Source/PluginEditor.*` interfaz. `Source/Presets.h` presets de fabrica (flechas < > arriba a la derecha).
