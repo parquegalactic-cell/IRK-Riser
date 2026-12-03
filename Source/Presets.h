@@ -4,30 +4,75 @@
 
 struct IrkPreset
 {
+    const char* category;
     const char* name;
     std::vector<std::pair<const char*, float>> values;   // parameter id -> value (choice = index)
 };
 
 // Anything not listed here goes back to its default (BPM / monitor / loop are never touched).
+// length: 0=1 beat 1=2 beats 2=3 beats 3=1 bar 4=1.5 bars 5=2 bars 6=3 bars 7=4 bars 8=6 bars 9=8 bars
+// types:  0=Clean Reverse 1=Shimmer 2=Stutter Build 3=Granular 4=Gated 5=Tape Rise
+// rates:  0=1/4 1=1/8 2=1/8T 3=1/16 4=1/16T 5=1/32 6=1/64
 inline const std::vector<IrkPreset>& irkPresets()
 {
     static const std::vector<IrkPreset> p = {
-        { "Clean Reverse",        { { "type", 0 }, { "length", 5 }, { "size", 0.70f }, { "tone", 0.60f }, { "build", 0.50f }, { "sweep", 0.15f } } },
-        { "Long Wash 4 Bars",     { { "type", 0 }, { "length", 7 }, { "size", 0.95f }, { "tone", 0.45f }, { "width", 1.6f }, { "build", 0.70f }, { "sweep", 0.35f } } },
-        { "Short Lift 1 Bar",     { { "type", 0 }, { "length", 3 }, { "size", 0.40f }, { "tone", 0.75f }, { "build", 0.30f } } },
-        { "Dry Word Drop",        { { "type", 0 }, { "length", 3 }, { "size", 0.60f }, { "dryEnd", 1 }, { "build", 0.40f } } },
-        { "Shimmer Heaven",       { { "type", 1 }, { "length", 5 }, { "size", 0.85f }, { "tone", 0.85f }, { "width", 1.7f }, { "chorusOn", 1 }, { "chorusMix", 0.4f } } },
-        { "Stutter Build",        { { "type", 2 }, { "length", 5 }, { "size", 0.50f }, { "build", 0.60f }, { "sweep", 0.25f } } },
-        { "Granular Storm",       { { "type", 3 }, { "length", 5 }, { "size", 0.65f }, { "noise", 0.15f }, { "chorusOn", 1 }, { "chorusMix", 0.35f } } },
-        { "Gated Pulse 1/16",     { { "type", 4 }, { "length", 5 }, { "size", 0.60f }, { "tremRate", 3 }, { "tremDepth", 0.9f }, { "tremAccel", 0.5f } } },
-        { "Tape Rise +12",        { { "type", 5 }, { "length", 5 }, { "pitch", 12 }, { "sweep", 0.30f }, { "size", 0.50f } } },
-        { "Pitch Dive Reverse",   { { "type", 0 }, { "length", 5 }, { "pitch", 19 }, { "build", 0.80f }, { "size", 0.75f }, { "sweep", 0.20f } } },
-        { "Noise Sweep Rise",     { { "type", 0 }, { "length", 7 }, { "noise", 0.60f }, { "sweep", 0.80f }, { "size", 0.80f }, { "build", 0.70f } } },
-        { "Phaser Tension",       { { "type", 1 }, { "length", 7 }, { "phaserOn", 1 }, { "phaserMix", 0.6f }, { "sweep", 0.50f }, { "size", 0.90f } } },
-        { "Vocal Stutter 1/16",   { { "mode", 1 }, { "repeats", 8 }, { "rate", 3 }, { "fadeIn", 0.4f }, { "pan", 0.5f }, { "revLevel", 0.25f } } },
-        { "Accel Reverse Stutter",{ { "mode", 1 }, { "repeats", 12 }, { "rate", 1 }, { "accel", 1 }, { "reverse", 1 }, { "fadeIn", 0.6f }, { "revLevel", 0.3f } } },
-        { "Trap 1/32 Wash",       { { "mode", 1 }, { "repeats", 16 }, { "rate", 5 }, { "pan", 0.8f }, { "revLevel", 0.55f }, { "size", 0.85f }, { "chorusOn", 1 } } },
-        { "Stutter Phaser 1/8T",  { { "mode", 1 }, { "repeats", 6 }, { "rate", 2 }, { "phaserOn", 1 }, { "fadeIn", 0.2f }, { "revLevel", 0.35f } } },
+        // ------------------------------------------------------------------ REVERSE
+        { "REVERSE", "Clean Reverse",       { { "type", 0 }, { "length", 5 }, { "size", 0.70f }, { "tone", 0.60f }, { "build", 0.50f }, { "sweep", 0.15f } } },
+        { "REVERSE", "Short Lift 1 Bar",    { { "type", 0 }, { "length", 3 }, { "size", 0.40f }, { "tone", 0.75f }, { "build", 0.30f } } },
+        { "REVERSE", "Tight 1 Beat Suck",   { { "type", 0 }, { "length", 0 }, { "size", 0.25f }, { "tone", 0.70f }, { "build", 0.60f }, { "endFade", 0.0f } } },
+        { "REVERSE", "Long Wash 4 Bars",    { { "type", 0 }, { "length", 7 }, { "size", 0.95f }, { "tone", 0.45f }, { "width", 1.6f }, { "build", 0.70f }, { "sweep", 0.35f } } },
+        { "REVERSE", "Huge 8 Bars",         { { "type", 0 }, { "length", 9 }, { "size", 1.00f }, { "tone", 0.50f }, { "width", 1.8f }, { "build", 0.85f }, { "sweep", 0.40f }, { "hpRise", 0.30f } } },
+        { "REVERSE", "Dry Word Drop",       { { "type", 0 }, { "length", 3 }, { "size", 0.60f }, { "dryEnd", 1 }, { "build", 0.40f } } },
+        { "REVERSE", "Dark Reverse",        { { "type", 0 }, { "length", 6 }, { "size", 0.90f }, { "tone", 0.15f }, { "build", 0.60f }, { "sweep", 0.55f } } },
+        { "REVERSE", "Bright Air",          { { "type", 0 }, { "length", 5 }, { "size", 0.60f }, { "tone", 1.00f }, { "hpRise", 0.50f }, { "width", 1.4f } } },
+        { "REVERSE", "Wide Cinema",         { { "type", 0 }, { "length", 8 }, { "size", 1.00f }, { "tone", 0.55f }, { "width", 2.0f }, { "build", 0.80f }, { "chorusOn", 1 }, { "chorusMix", 0.3f } } },
+        { "REVERSE", "Pre-Drop Suction",    { { "type", 0 }, { "length", 6 }, { "size", 0.70f }, { "pitch", 5 }, { "hpRise", 0.80f }, { "build", 0.70f }, { "endFade", 0.0f } } },
+        // ------------------------------------------------------------------ SHIMMER
+        { "SHIMMER", "Shimmer Heaven",      { { "type", 1 }, { "length", 5 }, { "size", 0.85f }, { "tone", 0.85f }, { "width", 1.7f }, { "chorusOn", 1 }, { "chorusMix", 0.4f } } },
+        { "SHIMMER", "Angel Choir",         { { "type", 1 }, { "length", 7 }, { "size", 1.00f }, { "tone", 0.90f }, { "width", 2.0f }, { "chorusOn", 1 }, { "chorusMix", 0.6f }, { "build", 0.7f } } },
+        { "SHIMMER", "Shimmer Phaser",      { { "type", 1 }, { "length", 7 }, { "phaserOn", 1 }, { "phaserMix", 0.6f }, { "sweep", 0.50f }, { "size", 0.90f } } },
+        { "SHIMMER", "Glass Rise +12",      { { "type", 1 }, { "length", 5 }, { "pitch", 12 }, { "curve", 0.7f }, { "tone", 1.0f }, { "echoOn", 1 }, { "echoMix", 0.35f } } },
+        { "SHIMMER", "Dreamy Echo",         { { "type", 1 }, { "length", 6 }, { "size", 0.80f }, { "echoOn", 1 }, { "echoMix", 0.55f }, { "tone", 0.7f }, { "width", 1.6f } } },
+        // ------------------------------------------------------------------ STUTTER BUILD
+        { "STUTTER BUILD", "Stutter Build",       { { "type", 2 }, { "length", 5 }, { "size", 0.50f }, { "build", 0.60f }, { "sweep", 0.25f } } },
+        { "STUTTER BUILD", "Fast Chops",          { { "type", 2 }, { "length", 3 }, { "size", 0.35f }, { "build", 0.90f }, { "hpRise", 0.3f } } },
+        { "STUTTER BUILD", "Stutter Echo",        { { "type", 2 }, { "length", 6 }, { "size", 0.60f }, { "echoOn", 1 }, { "echoMix", 0.5f }, { "sweep", 0.3f } } },
+        { "STUTTER BUILD", "Rising Stutter +7",   { { "type", 2 }, { "length", 5 }, { "pitch", 7 }, { "curve", 0.6f }, { "sweep", 0.35f }, { "build", 0.7f } } },
+        // ------------------------------------------------------------------ GRANULAR
+        { "GRANULAR", "Granular Storm",     { { "type", 3 }, { "length", 5 }, { "size", 0.65f }, { "noise", 0.15f }, { "chorusOn", 1 }, { "chorusMix", 0.35f } } },
+        { "GRANULAR", "Swarm",              { { "type", 3 }, { "length", 6 }, { "size", 0.55f }, { "noise", 0.30f }, { "drive", 0.30f }, { "hpRise", 0.4f } } },
+        { "GRANULAR", "Glitch Cloud",       { { "type", 3 }, { "length", 3 }, { "size", 0.30f }, { "pitch", 5 }, { "drive", 0.2f }, { "width", 1.8f } } },
+        { "GRANULAR", "Granular Wash",      { { "type", 3 }, { "length", 8 }, { "size", 1.00f }, { "tone", 0.5f }, { "width", 2.0f }, { "sweep", 0.4f } } },
+        // ------------------------------------------------------------------ GATED
+        { "GATED", "Gated Pulse 1/16",      { { "type", 4 }, { "length", 5 }, { "size", 0.60f }, { "tremRate", 3 }, { "tremDepth", 0.9f }, { "tremAccel", 0.5f } } },
+        { "GATED", "Trance Gate 1/8",       { { "type", 4 }, { "length", 6 }, { "size", 0.70f }, { "tremRate", 1 }, { "tremDepth", 1.0f }, { "tremAccel", 0.8f }, { "hpRise", 0.3f } } },
+        { "GATED", "Machine Gun 1/32",      { { "type", 4 }, { "length", 5 }, { "size", 0.45f }, { "tremRate", 5 }, { "tremDepth", 1.0f }, { "tremAccel", 0.4f }, { "drive", 0.25f } } },
+        { "GATED", "Slow Pump 1/4",         { { "type", 4 }, { "length", 7 }, { "size", 0.80f }, { "tremRate", 0 }, { "tremDepth", 0.8f }, { "tremAccel", 0.2f }, { "sweep", 0.3f } } },
+        { "GATED", "Stutter Gate Drive",    { { "type", 4 }, { "length", 5 }, { "tremRate", 4 }, { "tremDepth", 0.95f }, { "tremAccel", 0.7f }, { "drive", 0.6f }, { "noise", 0.2f } } },
+        // ------------------------------------------------------------------ TAPE
+        { "TAPE", "Tape Rise +12",          { { "type", 5 }, { "length", 5 }, { "pitch", 12 }, { "sweep", 0.30f }, { "size", 0.50f } } },
+        { "TAPE", "Siren +24",              { { "type", 5 }, { "length", 6 }, { "pitch", 24 }, { "curve", 0.8f }, { "size", 0.4f }, { "sweep", 0.2f } } },
+        { "TAPE", "Slow Tape +7",           { { "type", 5 }, { "length", 7 }, { "pitch", 7 }, { "curve", 0.2f }, { "size", 0.6f }, { "tone", 0.4f } } },
+        { "TAPE", "Tape Phaser",            { { "type", 5 }, { "length", 6 }, { "pitch", 10 }, { "phaserOn", 1 }, { "phaserMix", 0.6f }, { "sweep", 0.4f } } },
+        // ------------------------------------------------------------------ FX / CREATIVE
+        { "CREATIVE", "Pitch Dive Reverse", { { "type", 0 }, { "length", 5 }, { "pitch", 19 }, { "curve", 0.75f }, { "build", 0.80f }, { "size", 0.75f }, { "sweep", 0.20f } } },
+        { "CREATIVE", "Noise Sweep Rise",   { { "type", 0 }, { "length", 7 }, { "noise", 0.60f }, { "sweep", 0.80f }, { "size", 0.80f }, { "build", 0.70f } } },
+        { "CREATIVE", "Phaser Tension",     { { "type", 0 }, { "length", 7 }, { "phaserOn", 1 }, { "phaserMix", 0.6f }, { "sweep", 0.50f }, { "size", 0.90f }, { "hpRise", 0.3f } } },
+        { "CREATIVE", "Lo-Fi Radio",        { { "type", 0 }, { "length", 5 }, { "drive", 0.70f }, { "lowCut", 300 }, { "tone", 0.30f }, { "size", 0.50f } } },
+        { "CREATIVE", "Distorted Rise",     { { "type", 3 }, { "length", 5 }, { "drive", 0.90f }, { "noise", 0.30f }, { "hpRise", 0.5f }, { "size", 0.5f } } },
+        { "CREATIVE", "Underwater",         { { "type", 1 }, { "length", 6 }, { "tone", 0.10f }, { "sweep", 0.90f }, { "chorusOn", 1 }, { "chorusMix", 0.5f }, { "size", 0.9f } } },
+        { "CREATIVE", "Slow Burn 8 Bars",   { { "type", 0 }, { "length", 9 }, { "build", 1.0f }, { "size", 0.9f }, { "sweep", 0.6f }, { "noise", 0.2f }, { "hpRise", 0.4f }, { "pitch", 5 }, { "curve", 0.9f } } },
+        // ------------------------------------------------------------------ STUTTERS
+        { "STUTTERS", "Vocal Stutter 1/16",   { { "mode", 1 }, { "repeats", 8 }, { "rate", 3 }, { "fadeIn", 0.4f }, { "pan", 0.5f }, { "revLevel", 0.25f } } },
+        { "STUTTERS", "Accel Reverse Stutter",{ { "mode", 1 }, { "repeats", 12 }, { "rate", 1 }, { "accel", 1 }, { "reverse", 1 }, { "fadeIn", 0.6f }, { "revLevel", 0.3f } } },
+        { "STUTTERS", "Trap 1/32 Wash",       { { "mode", 1 }, { "repeats", 16 }, { "rate", 5 }, { "pan", 0.8f }, { "revLevel", 0.55f }, { "size", 0.85f }, { "chorusOn", 1 } } },
+        { "STUTTERS", "Stutter Phaser 1/8T",  { { "mode", 1 }, { "repeats", 6 }, { "rate", 2 }, { "phaserOn", 1 }, { "fadeIn", 0.2f }, { "revLevel", 0.35f } } },
+        { "STUTTERS", "Echo Stutter 1/8",     { { "mode", 1 }, { "repeats", 6 }, { "rate", 1 }, { "echoOn", 1 }, { "echoMix", 0.5f }, { "revLevel", 0.3f } } },
+        { "STUTTERS", "Slow Stutter 1/4",     { { "mode", 1 }, { "repeats", 4 }, { "rate", 0 }, { "fadeIn", 0.3f }, { "pan", 0.3f }, { "revLevel", 0.4f }, { "size", 0.8f } } },
+        { "STUTTERS", "Hyper Burst 1/64",     { { "mode", 1 }, { "repeats", 28 }, { "rate", 6 }, { "fadeIn", 0.8f }, { "pan", 0.9f }, { "revLevel", 0.2f }, { "drive", 0.3f } } },
+        { "STUTTERS", "Ping-Pong Chop",       { { "mode", 1 }, { "repeats", 10 }, { "rate", 3 }, { "pan", 1.0f }, { "echoOn", 1 }, { "echoMix", 0.4f }, { "revLevel", 0.2f } } },
+        { "STUTTERS", "Reverse Swell Stutter",{ { "mode", 1 }, { "repeats", 14 }, { "rate", 3 }, { "reverse", 1 }, { "accel", 1 }, { "fadeIn", 1.0f }, { "revLevel", 0.5f }, { "size", 0.9f } } },
+        { "STUTTERS", "Dirty Stutter",        { { "mode", 1 }, { "repeats", 12 }, { "rate", 4 }, { "drive", 0.7f }, { "lowCut", 200 }, { "revLevel", 0.15f } } },
     };
     return p;
 }

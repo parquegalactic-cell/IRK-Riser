@@ -1,4 +1,4 @@
-# IRK Riser (v0.1) — IRK.STUDIOS
+# IRK Riser (v0.2) — IRK.STUDIOS
 
 VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabra elegida genera risers
 (reverse reverb, shimmer, stutter build, granular, gated, tape rise) o stutters. Lo arrastras al DAW como WAV.
@@ -22,3 +22,11 @@ VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabr
 - `Source/dsp/IrkEngine.h` motor de audio (C++ puro, sin JUCE). `tests/engine_test.cpp` lo prueba offline.
 - `Source/PluginProcessor.*` captura, render en hilo aparte, presets, estado (la toma se guarda con el proyecto).
 - `Source/PluginEditor.*` interfaz. `Source/Presets.h` presets de fabrica (flechas < > arriba a la derecha).
+
+## Novedades v0.2
+- Clic o arrastre en la barra OUTPUT para escuchar el riser desde cualquier punto.
+- Barra de ayuda en vivo (pasa el mouse por cualquier cosa) y boton `?` con la guia completa.
+- Nuevas perillas: CURVE (cuando sube el pitch), HP RISE, DRIVE, END FADE, ECHO.
+- Espectro y osciloscopio en vivo, cabecera con el logo IRK.STUDIOS que brilla con el audio.
+- 49 presets por categorias (flechas < >, rueda del mouse, lista por categorias) y boton de dado (sonido aleatorio).
+- Cada preset suena al instante al elegirlo.

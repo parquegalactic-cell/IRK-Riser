@@ -12,7 +12,8 @@ inline const juce::String mode { "mode" }, type { "type" }, length { "length" },
     phaserOn { "phaserOn" }, phaserMix { "phaserMix" }, chorusOn { "chorusOn" }, chorusMix { "chorusMix" },
     lowCut { "lowCut" }, level { "level" }, repeats { "repeats" }, rate { "rate" }, fadeIn { "fadeIn" }, pan { "pan" },
     reverse { "reverse" }, accel { "accel" }, revLevel { "revLevel" }, bpmAuto { "bpmAuto" }, bpm { "bpm" },
-    monitor { "monitor" }, loop { "loop" };
+    monitor { "monitor" }, loop { "loop" }, drive { "drive" }, curve { "curve" }, hpRise { "hpRise" },
+    endFade { "endFade" }, echoOn { "echoOn" }, echoMix { "echoMix" };
 }
 
 class IrkRiserAudioProcessor : public juce::AudioProcessor,
@@ -44,6 +45,7 @@ public:
     // --- presets
     void applyPreset (int index);
     void stepPreset (int delta);
+    void randomize();
     int currentPreset = 0;
 
     // --- capture / take
@@ -60,6 +62,7 @@ public:
     // --- preview / export
     void startPreview();
     void stopPreview() { previewing = false; }
+    void seekPreview (float fraction);                       // 0..1 over the previewed audio, starts playing if stopped
     bool isPreviewing() const { return previewing.load(); }
     float previewFraction() const;
     bool hasOutput() const;
@@ -79,6 +82,10 @@ public:
     UiSnapshot getUi() const;
     std::atomic<uint32_t> uiVersion { 0 };
     double effectiveBpm() const { return effBpm.load(); }
+    double sampleRate() const { return sr; }
+    void readScope (float* dst, int n) const;                // last n output samples (mono) for the live visuals
+    float levelL() const { return lvlL.load(); }
+    float levelR() const { return lvlR.load(); }
 
     juce::AudioProcessorValueTreeState apvts;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -127,7 +134,12 @@ private:
 
     mutable juce::CriticalSection outLock;            // rendered audio read by audio thread
     irk::Buf outBuf, baBuf;
-    std::atomic<size_t> outLenAtomic { 0 };
+    std::atomic<size_t> outLenAtomic { 0 }, baLenAtomic { 0 };
+    static constexpr int kScope = 8192;
+    float scopeBuf[kScope] {};
+    std::atomic<int> scopeWrite { 0 };
+    std::atomic<float> lvlL { 0.f }, lvlR { 0.f };
+    void resetSoundParams();
 
     std::atomic<bool> previewing { false };
     std::atomic<size_t> previewPos { 0 };

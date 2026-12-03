@@ -4,20 +4,23 @@
 
 namespace irkui
 {
-const juce::Colour bg       (0xff050912);
-const juce::Colour panel    (0xff0c1430);
-const juce::Colour panel2   (0xff101b40);
-const juce::Colour stroke   (0xff22346b);
-const juce::Colour accent   (0xff2f7bff);
-const juce::Colour cyan     (0xff31d6ff);
-const juce::Colour text     (0xffcfdcff);
-const juce::Colour dim      (0xff6578a8);
+// brand electric blue taken from the IRK.STUDIOS logo, plus neon cyan highlights
+const juce::Colour brand    (0xff2d08ff);
+const juce::Colour bg       (0xff03041a);
+const juce::Colour panel    (0xff0a0f3a);
+const juce::Colour panel2   (0xff111a56);
+const juce::Colour stroke   (0xff2b3a9e);
+const juce::Colour accent   (0xff3a5bff);
+const juce::Colour cyan     (0xff35d8ff);
+const juce::Colour text     (0xffd6e0ff);
+const juce::Colour dim      (0xff7a8ad0);
 const juce::Colour hot      (0xffff4d6a);
 
 inline juce::Font font (float h, bool bold = false)
 {
     return juce::Font (juce::FontOptions (h, bold ? juce::Font::bold : juce::Font::plain));
 }
+inline void setHelp (juce::Component& c, const juce::String& t) { c.getProperties().set ("help", t); }
 }
 
 class IrkLookAndFeel : public juce::LookAndFeel_V4
@@ -34,12 +37,12 @@ public:
     juce::Font getPopupMenuFont() override { return irkui::font (13.f, true); }
 };
 
-// ---- a rotary knob with caption + value readout, attached to a parameter
+// ---- rotary knob + caption + value readout, attached to a parameter
 class Knob : public juce::Component
 {
 public:
     Knob (juce::AudioProcessorValueTreeState& apvts, const juce::String& id, const juce::String& title,
-          std::function<juce::String (double)> fmt);
+          std::function<juce::String (double)> fmt, const juce::String& help);
     void resized() override;
 private:
     juce::Slider slider;
@@ -47,7 +50,6 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
 };
 
-// ---- segmented selector for a choice parameter
 class Segmented : public juce::Component
 {
 public:
@@ -61,13 +63,13 @@ private:
     std::unique_ptr<juce::ParameterAttachment> att;
 };
 
-// ---- "<  NAME  >" selector for a choice parameter (riser type)
 class ArrowSelector : public juce::Component
 {
 public:
     ArrowSelector (juce::AudioProcessorValueTreeState& apvts, const juce::String& id);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 private:
     juce::StringArray choices;
     int index = 0;
@@ -76,24 +78,35 @@ private:
     void setIndex (int i);
 };
 
-// ---- preset selector "<  NAME  >"
 class PresetSelector : public juce::Component
 {
 public:
     explicit PresetSelector (IrkRiserAudioProcessor& p) : proc (p) {}
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 private:
     IrkRiserAudioProcessor& proc;
 };
 
-// ---- BPM box (drag up/down to change, host sync toggle lives next to it)
+class DiceButton : public juce::Component
+{
+public:
+    std::function<void()> onClick;
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
+    void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+private:
+    bool hover = false;
+};
+
 class BpmBox : public juce::Component
 {
 public:
     explicit BpmBox (IrkRiserAudioProcessor& p) : proc (p) {}
     void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent& e) override { startBpm = proc.effectiveBpm(); (void) e; }
+    void mouseDown (const juce::MouseEvent&) override { startBpm = proc.effectiveBpm(); }
     void mouseDrag (const juce::MouseEvent& e) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
@@ -103,7 +116,38 @@ private:
     void setBpm (double v);
 };
 
-// ---- waveform display: captured take (select a word / drag a region) + generated riser
+// ---- header band with the IRK.STUDIOS logo, glowing with the live audio level
+class HeaderBar : public juce::Component
+{
+public:
+    HeaderBar();
+    void paint (juce::Graphics&) override;
+    float energy = 0.f;
+private:
+    juce::Image logo;
+};
+
+// ---- live spectrum + scope of whatever the plugin outputs
+class LiveView : public juce::Component
+{
+public:
+    explicit LiveView (IrkRiserAudioProcessor& p);
+    void tick();
+    void paint (juce::Graphics&) override;
+    float energy() const { return smoothEnergy; }
+private:
+    static constexpr int kFftOrder = 11, kFftSize = 1 << kFftOrder, kBands = 76;
+    IrkRiserAudioProcessor& proc;
+    juce::dsp::FFT fft { kFftOrder };
+    juce::dsp::WindowingFunction<float> window { (size_t) kFftSize, juce::dsp::WindowingFunction<float>::hann };
+    std::array<float, kFftSize> timeData {};
+    std::array<float, kFftSize * 2> fftData {};
+    std::array<float, kBands> level {}, peak {};
+    std::array<float, 512> scope {};
+    float smoothEnergy = 0.f;
+};
+
+// ---- waveform display: captured take (select a word / drag a region) + generated riser (click to seek)
 class WaveView : public juce::Component
 {
 public:
@@ -113,6 +157,8 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override { hoverX = -1.f; }
 private:
     IrkRiserAudioProcessor& proc;
     IrkRiserAudioProcessor::UiSnapshot ui;
@@ -120,12 +166,13 @@ private:
     juce::Rectangle<float> outLane() const { return { 10.f, 134.f, (float) getWidth() - 20.f, (float) getHeight() - 144.f }; }
     float sampleToX (size_t s) const;
     size_t xToSample (float x) const;
-    enum class Drag { None, A, B, New } drag = Drag::None;
+    void seekTo (float x);
+    enum class Drag { None, A, B, New, Seek } drag = Drag::None;
     size_t anchor = 0;
     bool moved = false;
+    float hoverX = -1.f;
 };
 
-// ---- "drag to DAW" button: exports a WAV and starts an external file drag
 class DragButton : public juce::Component
 {
 public:
@@ -140,6 +187,14 @@ private:
     IrkRiserAudioProcessor& proc;
     bool hover = false, dragging = false;
     std::unique_ptr<juce::FileChooser> chooser;
+};
+
+// ---- full-screen cheat sheet (the "?" button)
+class HelpOverlay : public juce::Component
+{
+public:
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override { setVisible (false); }
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -157,12 +212,15 @@ public:
 
 private:
     void timerCallback() override;
+    void mouseEnter (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
     void layoutControls();
     void applyMode();
     bool stutterMode() const { return proc.apvts.getRawParameterValue (ids::mode)->load() > 0.5f; }
+    void showHelpFor (juce::Component*);
 
-    struct Card { juce::String title; juce::Rectangle<int> r; int mode; };   // mode: -1 both, 0 riser, 1 stutter
-    struct Caption { juce::String text; int x, y, w, mode; };
+    struct Card { juce::String title; juce::Rectangle<int> r; };
+    struct Caption { juce::String text; int x, y, w; };
 
     IrkRiserAudioProcessor& proc;
     IrkLookAndFeel laf;
@@ -170,29 +228,34 @@ private:
     std::vector<Card> cards;
     std::vector<Caption> captions;
 
+    HeaderBar header;
     WaveView wave;
+    LiveView live;
     BpmBox bpmBox;
     PresetSelector presetSel;
+    DiceButton dice;
     Segmented modeSel, monitorSel;
     ArrowSelector typeSel;
     DragButton dragBtn;
-    juce::TextButton captureBtn { "CAPTURE" }, previewBtn { "PREVIEW" }, clearBtn { "CLEAR" };
+    HelpOverlay helpOverlay;
+    juce::TextButton captureBtn { "CAPTURE" }, previewBtn { "PREVIEW" }, clearBtn { "CLEAR" }, helpBtn { "?" };
     juce::ToggleButton loopBtn { "LOOP" }, hostBtn { "HOST" }, dryBtn { "DRY WORD AT END" }, tremBtn { "ON" },
-        phaserBtn { "PHASER" }, chorusBtn { "CHORUS" }, reverseBtn { "REVERSE" }, accelBtn { "ACCEL x2" };
+        phaserBtn { "PHASER" }, chorusBtn { "CHORUS" }, echoBtn { "ECHO" }, reverseBtn { "REVERSE" }, accelBtn { "ACCEL x2" };
     juce::ComboBox lengthBox, tremRateBox, rateBox;
 
-    std::unique_ptr<Knob> kPitch, kSweep, kNoise, kBuild, kSize, kTone, kWidth, kTremDepth, kTremAccel,
-        kPhaserMix, kChorusMix, kLowCut, kLevel, kRepeats, kFade, kPan, kRevLevel;
+    std::unique_ptr<Knob> kPitch, kCurve, kSweep, kHp, kNoise, kBuild, kDrive, kDriveS, kSize, kTone, kWidth, kTremDepth, kTremAccel,
+        kPhaserMix, kChorusMix, kEchoMix, kLowCut, kLevel, kEndFade, kRepeats, kFade, kPan, kRevLevel;
 
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
-    std::unique_ptr<BA> aLoop, aHost, aDry, aTrem, aPhaser, aChorus, aReverse, aAccel;
+    std::unique_ptr<BA> aLoop, aHost, aDry, aTrem, aPhaser, aChorus, aEcho, aReverse, aAccel;
     std::unique_ptr<CA> aLength, aTremRate, aRate;
 
     uint32_t lastVersion = 0xffffffff;
     bool lastStutter = false;
     float scale = 1.f;
-    static constexpr int W = 800, H = 740;
+    juce::String helpText;
+    static constexpr int W = 900, H = 834;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IrkRiserAudioProcessorEditor)
 };

@@ -49,7 +49,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     pct (ids::build, "Build", 0.5f);
     layout.add (std::make_unique<Bool> (pid (ids::dryEnd), "Dry Word At End", false));
     layout.add (std::make_unique<Float> (pid (ids::pitch), "Pitch Rise", R (0.f, 24.f, 0.1f), 0.f));
+    layout.add (std::make_unique<Float> (pid (ids::curve), "Pitch Curve", R (0.f, 1.f, 0.001f), 0.5f));
     pct (ids::sweep, "Filter Sweep", 0.f);
+    pct (ids::hpRise, "High-Pass Rise", 0.f);
+    pct (ids::drive, "Drive", 0.f);
     pct (ids::noise, "Noise", 0.f);
 
     layout.add (std::make_unique<Bool> (pid (ids::tremOn), "Tremolo On", false));
@@ -63,6 +66,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     layout.add (std::make_unique<Bool> (pid (ids::chorusOn), "Chorus On", false));
     pct (ids::chorusMix, "Chorus Mix", 0.5f);
 
+    layout.add (std::make_unique<Bool> (pid (ids::echoOn), "Echo On", false));
+    pct (ids::echoMix, "Echo Mix", 0.4f);
+    pct (ids::endFade, "End Fade", 0.f);
     layout.add (std::make_unique<Float> (pid (ids::lowCut), "Low Cut", R (20.f, 500.f, 1.f, 0.4f), 20.f));
     layout.add (std::make_unique<Float> (pid (ids::level), "Level", R (-24.f, 12.f, 0.1f), 0.f));
 
@@ -176,6 +182,37 @@ void IrkRiserAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
             }
         }
     }
+
+    // ---- live visual feed (what the user hears at the output)
+    {
+        const float* oL = buffer.getReadPointer (0);
+        const float* oR = buffer.getReadPointer (nch > 1 ? 1 : 0);
+        int w = scopeWrite.load();
+        float pl = 0.f, pr = 0.f;
+        for (int i = 0; i < n; ++i)
+        {
+            pl = std::max (pl, std::abs (oL[i])); pr = std::max (pr, std::abs (oR[i]));
+            scopeBuf[w] = 0.5f * (oL[i] + oR[i]);
+            w = (w + 1) & (kScope - 1);
+        }
+        scopeWrite = w;
+        lvlL = pl; lvlR = pr;
+    }
+}
+
+void IrkRiserAudioProcessor::readScope (float* dst, int n) const
+{
+    int w = scopeWrite.load();
+    for (int i = n - 1; i >= 0; --i) { w = (w - 1) & (kScope - 1); dst[i] = scopeBuf[w]; }
+}
+
+void IrkRiserAudioProcessor::seekPreview (float f)
+{
+    const int mm = (int) getf (ids::monitor);
+    const size_t len = (mm == 2 && baLenAtomic.load() > 0) ? baLenAtomic.load() : outLenAtomic.load();
+    if (len == 0) return;
+    previewPos = (size_t) ((double) juce::jlimit (0.f, 0.999f, f) * (double) len);
+    previewing = true;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -204,7 +241,7 @@ void IrkRiserAudioProcessor::clearTake()
     }
     {
         juce::ScopedLock sl (outLock);
-        outBuf.clear(); baBuf.clear(); outLenAtomic = 0;
+        outBuf.clear(); baBuf.clear(); outLenAtomic = 0; baLenAtomic = 0;
     }
     uiVersion++;
 }
@@ -295,6 +332,8 @@ irk::Params IrkRiserAudioProcessor::buildParams() const
     p.lengthBeats = lengthBeatsTable[juce::jlimit (0, 9, (int) getf (ids::length))];
     p.size = getf (ids::size); p.tone = getf (ids::tone); p.width = getf (ids::width); p.build = getf (ids::build);
     p.dryAtEnd = getf (ids::dryEnd) > 0.5f;
+    p.pitchCurve = getf (ids::curve); p.hpRise = getf (ids::hpRise); p.drive = getf (ids::drive);
+    p.endFade = getf (ids::endFade); p.echoOn = getf (ids::echoOn) > 0.5f; p.echoMix = getf (ids::echoMix);
     p.pitchRise = getf (ids::pitch); p.sweep = getf (ids::sweep); p.noise = getf (ids::noise);
     p.tremOn = getf (ids::tremOn) > 0.5f;
     p.tremRateBeats = rateBeatsTable[juce::jlimit (0, 6, (int) getf (ids::tremRate))];
@@ -371,7 +410,7 @@ void IrkRiserAudioProcessor::doRender()
         juce::ScopedLock sl (outLock);
         outBuf.l.swap (o.l); outBuf.r.swap (o.r);
         baBuf.l.swap (ba.l); baBuf.r.swap (ba.r);
-        outLenAtomic = outBuf.size();
+        outLenAtomic = outBuf.size(); baLenAtomic = baBuf.size();
         if (previewPos.load() >= std::max (outBuf.size(), baBuf.size())) previewPos = 0;
         if (outLenAtomic.load() > 0 && autoPreview.exchange (false)) { previewPos = 0; previewing = true; }
     }
@@ -454,12 +493,9 @@ const juce::String IrkRiserAudioProcessor::getProgramName (int i)
     return (i >= 0 && i < (int) p.size()) ? juce::String (p[(size_t) i].name) : juce::String();
 }
 
-void IrkRiserAudioProcessor::applyPreset (int index)
+void IrkRiserAudioProcessor::resetSoundParams()
 {
-    const auto& list = irkPresets();
-    if (list.empty()) return;
-    index = juce::jlimit (0, (int) list.size() - 1, index);
-    // defaults first, but keep the things that are not part of a "sound": BPM, monitor, loop
+    // defaults for everything that is part of a "sound" (BPM / monitor / loop are left alone)
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
         {
@@ -469,6 +505,14 @@ void IrkRiserAudioProcessor::applyPreset (int index)
             rp->setValueNotifyingHost (rp->getDefaultValue());
             rp->endChangeGesture();
         }
+}
+
+void IrkRiserAudioProcessor::applyPreset (int index)
+{
+    const auto& list = irkPresets();
+    if (list.empty()) return;
+    index = juce::jlimit (0, (int) list.size() - 1, index);
+    resetSoundParams();
     for (auto& kv : list[(size_t) index].values)
         if (auto* rp = apvts.getParameter (kv.first))
         {
@@ -477,6 +521,50 @@ void IrkRiserAudioProcessor::applyPreset (int index)
             rp->endChangeGesture();
         }
     currentPreset = index;
+    autoPreview = true;               // hear every preset immediately: fast A/B-ing
+    renderPending = true;
+    uiVersion++;
+}
+
+void IrkRiserAudioProcessor::randomize()
+{
+    juce::Random r;
+    auto setV = [&] (const char* id, float v)
+    {
+        if (auto* p = apvts.getParameter (id)) { p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (v)); p->endChangeGesture(); }
+    };
+    auto rnd = [&] (float a, float b) { return a + (b - a) * r.nextFloat(); };
+    auto chance = [&] (float c) { return r.nextFloat() < c; };
+    const bool st = getf (ids::mode) > 0.5f;
+    const float modeKeep = getf (ids::mode);
+    resetSoundParams();
+    setV ("mode", modeKeep);
+    setV ("size", rnd (0.25f, 1.f)); setV ("tone", rnd (0.15f, 0.95f)); setV ("width", rnd (0.7f, 1.9f));
+    if (st)
+    {
+        setV ("repeats", (float) (4 + r.nextInt (17))); setV ("rate", (float) (1 + r.nextInt (6)));
+        setV ("fadeIn", rnd (0.f, 1.f)); setV ("pan", rnd (0.2f, 1.f));
+        setV ("reverse", chance (0.3f) ? 1.f : 0.f); setV ("accel", chance (0.35f) ? 1.f : 0.f);
+        setV ("revLevel", rnd (0.1f, 0.6f));
+    }
+    else
+    {
+        const int t = r.nextInt (6);
+        setV ("type", (float) t); setV ("length", (float) (3 + r.nextInt (7)));
+        setV ("build", rnd (0.2f, 0.95f));
+        if (chance (0.4f)) { setV ("pitch", rnd (3.f, 19.f)); setV ("curve", rnd (0.2f, 0.9f)); }
+        setV ("sweep", chance (0.6f) ? rnd (0.1f, 0.8f) : 0.f);
+        if (chance (0.35f)) setV ("hpRise", rnd (0.2f, 0.7f));
+        if (chance (0.25f)) setV ("noise", rnd (0.1f, 0.5f));
+        if (chance (0.15f) || t == 4) { setV ("tremOn", 1.f); setV ("tremRate", (float) r.nextInt (6)); setV ("tremDepth", rnd (0.5f, 1.f)); setV ("tremAccel", rnd (0.f, 0.8f)); }
+        if (chance (0.2f)) setV ("dryEnd", 1.f);
+        if (chance (0.25f)) setV ("endFade", rnd (0.1f, 0.6f));
+    }
+    if (chance (0.2f)) { setV ("phaserOn", 1.f); setV ("phaserMix", rnd (0.3f, 0.8f)); }
+    if (chance (0.25f)) { setV ("chorusOn", 1.f); setV ("chorusMix", rnd (0.25f, 0.7f)); }
+    if (chance (0.2f)) { setV ("echoOn", 1.f); setV ("echoMix", rnd (0.25f, 0.6f)); }
+    if (chance (0.2f)) setV ("drive", rnd (0.1f, 0.6f));
+    autoPreview = true;
     renderPending = true;
     uiVersion++;
 }

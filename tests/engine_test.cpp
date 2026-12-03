@@ -106,6 +106,20 @@ int main (int argc, char** argv)
         p.accel = true; p.reverse = true;
         writeWav (out + "/stutter_rev.wav", render (take, words[0].a, words[0].b, p, sr), sr);
     }
+    { // new controls
+        Params p; p.bpm = 128; p.lengthBeats = 8; p.drive = 0.8f; p.hpRise = 0.7f; p.pitchRise = 12; p.pitchCurve = 0.9f;
+        p.endFade = 0.5f; p.echoOn = true; p.echoMix = 0.6f;
+        const auto r = render (take, sel.a, sel.b, p, sr);
+        float pk = 0; bool nan = false;
+        for (size_t i = 0; i < r.size(); ++i) { if (!std::isfinite (r.l[i])) nan = true; pk = std::max ({ pk, std::fabs (r.l[i]), std::fabs (r.r[i]) }); }
+        const size_t expect = (size_t) (8 * 60.0 / 128 * sr);
+        std::printf ("new-controls len=%zu expect %zu peak=%.3f endAbs=%.4f %s\n", r.size(), expect, pk, std::fabs (r.l.back()), nan ? "NaN!" : "");
+        if (nan || r.size() != expect || pk > 1.0f || pk < 0.5f || std::fabs (r.l.back()) > 0.01f) ++fails;
+        writeWav (out + "/riser_new.wav", r, sr);
+        p.mode = Mode::Stutter; p.repeats = 6;
+        const auto s2 = render (take, words[0].a, words[0].b, p, sr);
+        if (s2.empty()) ++fails;
+    }
     { // long: 8 bars at 90 bpm timing
         Params p; p.bpm = 90; p.lengthBeats = 32; p.pitchRise = 12; p.tremOn = true;
         const auto r = render (take, sel.a, sel.b, p, 44100);

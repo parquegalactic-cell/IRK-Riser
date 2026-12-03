@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(IRK_Riser VERSION 0.1.0 LANGUAGES C CXX)
+project(IRK_Riser VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,6 +28,8 @@ juce_add_plugin(IRKRiser
   NEEDS_MIDI_OUTPUT FALSE
   COPY_PLUGIN_AFTER_BUILD FALSE)
 
+juce_add_binary_data(IRKAssets SOURCES Source/assets/irk_logo.png)
+
 juce_generate_juce_header(IRKRiser)
 
 target_sources(IRKRiser PRIVATE
@@ -42,6 +44,7 @@ target_compile_definitions(IRKRiser PUBLIC
 
 target_link_libraries(IRKRiser
   PRIVATE
+    IRKAssets
     juce::juce_audio_utils
     juce::juce_dsp
   PUBLIC

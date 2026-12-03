@@ -48,6 +48,11 @@ struct Params
 
     // movement
     float pitchRise = 0.f;         // semitones (0..24)
+    float pitchCurve = 0.5f;       // 0 = pitch rises early, 1 = pitch rises at the very end
+    float hpRise = 0.f;            // 0..1 high-pass cutoff rising (thins the riser as it builds)
+    float drive = 0.f;             // 0..1 saturation
+    float endFade = 0.f;           // 0..1 fade-out at the end (0 = hard cut at the peak)
+    bool  echoOn = false;  float echoMix = 0.4f;
     float sweep = 0.f;             // 0..1 low-pass opening
     float noise = 0.f;             // 0..1 noise riser layer
 
@@ -258,17 +263,20 @@ inline void highPass (Buf& b, float fc, double sr)
 }
 
 // ---------------------------------------------------------------- pitch ramp (variable-rate read)
-inline double rateAt (double x, float semis) { return std::pow (2.0, (double) semis * std::pow (x, 1.6) / 12.0); }
+inline double rateAt (double x, float semis, float curve)
+{
+    return std::pow (2.0, (double) semis * std::pow (x, 0.6 + 2.0 * (double) curve) / 12.0);
+}
 
-inline size_t baseLengthFor (size_t outLen, float semis)
+inline size_t baseLengthFor (size_t outLen, float semis, float curve)
 {
     if (semis < 0.01f) return outLen;
     double acc = 0.0; const int steps = 1024;
-    for (int i = 0; i < steps; ++i) acc += rateAt ((i + 0.5) / steps, semis);
+    for (int i = 0; i < steps; ++i) acc += rateAt ((i + 0.5) / steps, semis, curve);
     return (size_t) std::ceil ((double) outLen * acc / steps) + 8;
 }
 
-inline Buf pitchRamp (const Buf& base, size_t outLen, float semis)
+inline Buf pitchRamp (const Buf& base, size_t outLen, float semis, float curve)
 {
     Buf o; o.resize (outLen);
     if (semis < 0.01f)
@@ -280,7 +288,7 @@ inline Buf pitchRamp (const Buf& base, size_t outLen, float semis)
     for (size_t i = 0; i < outLen; ++i)
     {
         o.l[i] = interp (base.l, pos); o.r[i] = interp (base.r, pos);
-        pos += rateAt ((double) i / (double) outLen, semis);
+        pos += rateAt ((double) i / (double) outLen, semis, curve);
     }
     return o;
 }
@@ -544,11 +552,66 @@ inline void applyTremolo (Buf& b, const Params& p, double sr)
     }
 }
 
+inline void applyHpRise (Buf& b, float amt, double sr)
+{
+    if (amt < 0.01f) return;
+    Svf a, c; const size_t n = b.size();
+    const float f1 = 25.f + amt * 2600.f;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const float x = (float) i / (float) n;
+        const float fc = 20.f * std::pow (f1 / 20.f, std::pow (x, 1.4f));
+        const float g = svfG (fc, sr);
+        float lp, bp, hp;
+        a.run (b.l[i], g, 1.2f, lp, bp, hp); b.l[i] = hp;
+        c.run (b.r[i], g, 1.2f, lp, bp, hp); b.r[i] = hp;
+    }
+}
+
+inline void applyDrive (Buf& b, float amt)
+{
+    if (amt < 0.01f) return;
+    const float g = 1.f + amt * 9.f, norm = 1.f / std::tanh (g);
+    for (size_t i = 0; i < b.size(); ++i)
+    {
+        b.l[i] = std::tanh (g * b.l[i]) * norm * (0.55f + 0.45f * (1.f - amt) + 0.3f * amt);
+        b.r[i] = std::tanh (g * b.r[i]) * norm * (0.55f + 0.45f * (1.f - amt) + 0.3f * amt);
+    }
+}
+
+// ping-pong dotted-eighth echo (tempo synced), stays inside the original length
+inline void applyEcho (Buf& b, float mix, double bpm, double sr)
+{
+    if (mix < 0.01f) return;
+    const size_t d = std::max<size_t> (64, (size_t) (0.75 * 60.0 / bpm * sr));      // 3/4 beat = dotted 1/8
+    const size_t n = b.size();
+    std::vector<float> el (n, 0.f), er (n, 0.f);
+    for (size_t i = 0; i < n; ++i)
+    {
+        const float fl = i >= d ? el[i - d] : 0.f, fr = i >= d ? er[i - d] : 0.f;
+        // cross-feed -> ping-pong
+        el[i] = b.l[i] * 0.0f + (i >= d ? (b.r[i - d] + fr) * 0.5f : 0.f) * 0.9f;
+        er[i] = (i >= d ? (b.l[i - d] + fl) * 0.5f : 0.f) * 0.9f;
+        (void) fl; (void) fr;
+    }
+    for (size_t i = 0; i < n; ++i) { b.l[i] += el[i] * mix * 1.2f; b.r[i] += er[i] * mix * 1.2f; }
+}
+
 inline void finalize (Buf& b, const Params& p, double sr)
 {
     if (b.empty()) return;
     highPass (b, p.lowCutHz, sr);
-    detail::fadeEdges (b, (size_t) (0.004 * sr), (size_t) (0.002 * sr));
+    {
+        const size_t endN = std::max<size_t> ((size_t) (0.002 * sr), (size_t) ((double) p.endFade * 0.35 * sr));
+        const size_t n = b.size();
+        const size_t m = std::min (endN, n);
+        for (size_t i = 0; i < m; ++i)
+        {
+            const float g = 0.5f - 0.5f * std::cos (kPi * (float) i / (float) m);       // smooth fade-out
+            b.l[n - 1 - i] *= g; b.r[n - 1 - i] *= g;
+        }
+        detail::fadeEdges (b, (size_t) (0.004 * sr), 0);
+    }
     const float pk = peakOf (b);
     if (pk > 1e-9f)
     {
@@ -621,7 +684,7 @@ inline Buf renderStutter (const Buf& s, const Params& p, double sr)
 inline Buf renderRiser (const Buf& s, const Params& p, double sr)
 {
     const size_t len = (size_t) (std::max (0.05, p.lengthBeats * 60.0 / p.bpm) * sr);
-    const size_t Lb = detail::baseLengthFor (len, p.pitchRise);
+    const size_t Lb = detail::baseLengthFor (len, p.pitchRise, p.pitchCurve);
     Buf base;
     switch (p.type)
     {
@@ -633,7 +696,7 @@ inline Buf renderRiser (const Buf& s, const Params& p, double sr)
         case Type::CleanReverse:
         default:                  base = detail::reverseReverb (s, Lb, p.dryAtEnd, p, sr); break;
     }
-    Buf out = detail::pitchRamp (base, len, p.pitchRise);
+    Buf out = detail::pitchRamp (base, len, p.pitchRise, p.pitchCurve);
     return out;
 }
 
@@ -654,15 +717,18 @@ inline Buf render (const Buf& take, size_t selA, size_t selB, const Params& p, d
     {
         detail::addNoise (out, p.noise, sr, p.seed);
         detail::applySweep (out, p.sweep, sr);
+        detail::applyHpRise (out, p.hpRise, sr);
     }
     if (p.phaserOn) detail::applyPhaser (out, p.phaserMix, sr);
     if (p.chorusOn) detail::applyChorus (out, p.chorusMix, sr);
+    if (p.echoOn) detail::applyEcho (out, p.echoMix, p.bpm, sr);
     Params q = p;
     if (p.mode == Mode::Riser && p.type == Type::GatedPulse && !p.tremOn)
     {   // the gate is the character of this type
         q.tremOn = true; q.tremDepth = std::max (0.85f, p.tremDepth); q.tremAccel = std::max (0.6f, p.tremAccel);
     }
     if (q.tremOn) detail::applyTremolo (out, q, sr);
+    detail::applyDrive (out, p.drive);
     detail::finalize (out, p, sr);
     return out;
 }
