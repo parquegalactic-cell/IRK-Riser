@@ -91,10 +91,15 @@ int main (int argc, char** argv)
         writeWav (out + "/riser_" + std::to_string (t) + ".wav", r, sr);
     }
     { // dry at end
-        Params p; p.bpm = 100; p.lengthBeats = 4; p.dryAtEnd = true;
-        const auto r = render (take, sel.a, sel.b, p, sr);
-        std::printf ("dryAtEnd len=%zu expect %zu\n", r.size(), (size_t) (4 * 60.0 / 100 * sr));
-        if (r.size() != (size_t) (4 * 60.0 / 100 * sr)) ++fails;
+        Params p; p.bpm = 100; p.lengthBeats = 4; p.dryAtEnd = true; p.tremOn = true; p.type = Type::ShimmerWash;
+        RenderInfo ri;
+        const auto r = render (take, sel.a, sel.b, p, sr, &ri);
+        const size_t expectLen = (size_t) (4 * 60.0 / 100 * sr) + (sel.b - sel.a);
+        std::printf ("withTake len=%zu expect %zu takeStart=%zu takeLen=%zu\n", r.size(), expectLen, ri.takeStart, ri.takeLen);
+        if (r.size() != expectLen || ri.takeStart != (size_t) (4 * 60.0 / 100 * sr) || ri.takeLen != sel.b - sel.a) ++fails;
+        // the word must be clearly present at the end (same peak as the riser)
+        float wp = 0; for (size_t i = ri.takeStart; i < r.size(); ++i) wp = std::max (wp, std::fabs (r.l[i]));
+        if (wp < 0.5f) { std::printf ("  ^^^ word too quiet %.3f\n", wp); ++fails; }
         writeWav (out + "/riser_dry.wav", r, sr);
     }
     { // stutter

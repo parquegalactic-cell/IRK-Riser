@@ -239,7 +239,7 @@ private:
     DragButton dragBtn;
     HelpOverlay helpOverlay;
     juce::TextButton captureBtn { "CAPTURE" }, previewBtn { "PREVIEW" }, clearBtn { "CLEAR" }, helpBtn { "?" };
-    juce::ToggleButton loopBtn { "LOOP" }, hostBtn { "HOST" }, dryBtn { "DRY WORD AT END" }, tremBtn { "ON" },
+    juce::ToggleButton loopBtn { "LOOP" }, hostBtn { "HOST" }, dryBtn { "TAKE AFTER RISER" }, tremBtn { "ON" },
         phaserBtn { "PHASER" }, chorusBtn { "CHORUS" }, echoBtn { "ECHO" }, reverseBtn { "REVERSE" }, accelBtn { "ACCEL x2" };
     juce::ComboBox lengthBox, tremRateBox, rateBox;
 

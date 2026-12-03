@@ -626,6 +626,7 @@ void WaveView::paint (juce::Graphics& g)
 
         const float f = proc.previewFraction();
         const bool playing = f >= 0.f;
+        const float tfx = ui.takeFrac >= 0.f ? ol.getX() + ui.takeFrac * ol.getWidth() : -1.f;
         const float px = ol.getX() + f * ol.getWidth();
         auto fillWith = [&] (float a)
         {
@@ -674,6 +675,14 @@ void WaveView::paint (juce::Graphics& g)
                 g.setColour (juce::Colours::white.withAlpha (0.35f + 0.5f * rng.nextFloat()));
                 g.fillEllipse (sx2 - sr2, sy - sr2, sr2 * 2.f, sr2 * 2.f);
             }
+        }
+        if (tfx >= 0.f)
+        {   // where the riser ends and the take begins
+            g.setColour (cyan.withAlpha (0.14f)); g.fillRect (tfx, ol.getY() + 2.f, ol.getRight() - tfx, ol.getHeight() - 4.f);
+            g.setColour (cyan.withAlpha (0.9f)); g.fillRect (tfx - 0.5f, ol.getY() + 2.f, 1.f, ol.getHeight() - 4.f);
+            g.setFont (font (9.f, true));
+            g.drawText ("RISER", (int) ol.getX() + 8, (int) ol.getY() + 4, 60, 12, juce::Justification::topLeft);
+            g.drawText ("TAKE", (int) tfx + 6, (int) ol.getY() + 4, 50, 12, juce::Justification::topLeft);
         }
         if (hoverX >= 0.f)
         {
@@ -888,7 +897,7 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     };
     setupToggle (loopBtn, ids::loop, aLoop, "LOOP: the preview repeats until you stop it.");
     setupToggle (hostBtn, ids::bpmAuto, aHost, "HOST: takes the BPM from your DAW. Turn off (or drag the BPM box) to set it by hand.");
-    setupToggle (dryBtn, ids::dryEnd, aDry, "DRY WORD AT END: keeps the original word at the very end of the riser, right where the effect lands.");
+    setupToggle (dryBtn, ids::dryEnd, aDry, "TAKE AFTER RISER: the preview plays the riser and then your word, like in the DAW. Dragging exports only the riser (your vocal is already on the track).");
     setupToggle (tremBtn, ids::tremOn, aTrem, "TREMOLO ON/OFF: chops the riser into rhythmic pulses.");
     setupToggle (phaserBtn, ids::phaserOn, aPhaser, "PHASER: moving, swirly colour on the riser.");
     setupToggle (chorusBtn, ids::chorusOn, aChorus, "CHORUS: thickens and widens the riser.");
@@ -1026,7 +1035,7 @@ void IrkRiserAudioProcessorEditor::layoutControls()
     kDrive->setBounds (kx + kw * 6, ky, kw, kh);
     kRepeats->setBounds (kx, ky, kw, kh); kFade->setBounds (kx + kw, ky, kw, kh); kPan->setBounds (kx + kw * 2, ky, kw, kh);
     kDriveS->setBounds (kx + kw * 3, ky, kw, kh);
-    dryBtn.setBounds (36, y1 + 100, 130, 22);
+    dryBtn.setBounds (36, y1 + 100, 150, 22);
     reverseBtn.setBounds (36, y1 + 92, 110, 22);
     accelBtn.setBounds (36, y1 + 118, 110, 22);
 

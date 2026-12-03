@@ -30,3 +30,8 @@ VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabr
 - Espectro y osciloscopio en vivo, cabecera con el logo IRK.STUDIOS que brilla con el audio.
 - 49 presets por categorias (flechas < >, rueda del mouse, lista por categorias) y boton de dado (sonido aleatorio).
 - Cada preset suena al instante al elegirlo.
+
+## Novedades v0.3
+- El preview ahora funciona como en los videos: se ve la toma, el riser crece hacia la palabra y luego suena la toma (botón **TAKE AFTER RISER**, activado por defecto). Una línea marca dónde termina el riser y empieza la toma.
+- Al arrastrar a FL Studio se exporta solo el riser (tu vocal ya está en la pista): colócalo justo antes de la palabra.
+- Nuevos presets "Wave Rise" al inicio de la lista (1 bar, 2 bars, 2 beats, wide, shimmer).

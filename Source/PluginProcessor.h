@@ -76,6 +76,7 @@ public:
         std::vector<float> takeMin, takeMax, outMin, outMax;
         std::vector<irk::Seg> words;
         size_t takeLen = 0, outLen = 0, selA = 0, selB = 0;
+        float takeFrac = -1.f;
         double sr = 44100.0;
         bool hasTake = false;
     };
@@ -134,7 +135,7 @@ private:
 
     mutable juce::CriticalSection outLock;            // rendered audio read by audio thread
     irk::Buf outBuf, baBuf;
-    std::atomic<size_t> outLenAtomic { 0 }, baLenAtomic { 0 };
+    std::atomic<size_t> outLenAtomic { 0 }, baLenAtomic { 0 }, takeStartAtomic { 0 };
     static constexpr int kScope = 8192;
     float scopeBuf[kScope] {};
     std::atomic<int> scopeWrite { 0 };

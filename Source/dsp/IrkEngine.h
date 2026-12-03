@@ -44,7 +44,8 @@ struct Params
     float tone = 0.6f;             // 0 dark .. 1 bright
     float width = 1.0f;            // 0..2
     float build = 0.5f;            // 0..1  shape of the swell
-    bool  dryAtEnd = false;        // keep the dry word at the end of the riser
+    bool  dryAtEnd = false;        // append the dry word (the take) right after the riser, like BackVerb
+    float takeLevel = 1.f;         // level of that word relative to the riser peak
 
     // movement
     float pitchRise = 0.f;         // semitones (0..24)
@@ -60,6 +61,7 @@ struct Params
     double tremRateBeats = 0.25;   // note length in beats
     float tremDepth = 0.5f;
     float tremAccel = 0.f;         // 0..1  rate acceleration over the riser
+    float tremShape = 0.35f;       // 0 = soft sine wave .. 1 = hard gate
 
     bool  phaserOn = false;  float phaserMix = 0.5f;
     bool  chorusOn = false;  float chorusMix = 0.5f;
@@ -546,7 +548,8 @@ inline void applyTremolo (Buf& b, const Params& p, double sr)
         const double hz = baseHz * (1.0 + (double) p.tremAccel * 7.0 * x * x);
         phase += hz / sr;
         const float s = std::sin (kTwoPi * (float) (phase - std::floor (phase)));
-        const float shaped = std::tanh (2.2f * s) / std::tanh (2.2f);       // soft-square
+        const float k = 0.3f + p.tremShape * 8.f;
+        const float shaped = std::tanh (k * s) / std::tanh (k);             // sine .. square
         const float g = 1.f - p.tremDepth * 0.5f * (1.f - shaped);
         b.l[i] *= g; b.r[i] *= g;
     }
@@ -694,15 +697,19 @@ inline Buf renderRiser (const Buf& s, const Params& p, double sr)
         case Type::TapeRise:      base = detail::genTapeRise (s, Lb, p, sr); break;
         case Type::GatedPulse:
         case Type::CleanReverse:
-        default:                  base = detail::reverseReverb (s, Lb, p.dryAtEnd, p, sr); break;
+        default:                  base = detail::reverseReverb (s, Lb, false, p, sr); break;
     }
     Buf out = detail::pitchRamp (base, len, p.pitchRise, p.pitchCurve);
     return out;
 }
 
-// Full pipeline: take + selection -> finished stereo riser / stutter
-inline Buf render (const Buf& take, size_t selA, size_t selB, const Params& p, double sr)
+struct RenderInfo { size_t takeStart = 0, takeLen = 0; };
+
+// Full pipeline: take + selection -> finished stereo riser / stutter.
+// With dryAtEnd the dry word follows the riser immediately (riser length is tempo-synced, so the word lands on the beat).
+inline Buf render (const Buf& take, size_t selA, size_t selB, const Params& p, double sr, RenderInfo* info = nullptr)
 {
+    if (info) *info = {};
     Buf s = slice (take, selA, selB);
     if (s.size() < 256) return {};
     detail::fadeEdges (s, (size_t) (0.004 * sr), (size_t) (0.006 * sr));
@@ -729,6 +736,19 @@ inline Buf render (const Buf& take, size_t selA, size_t selB, const Params& p, d
     }
     if (q.tremOn) detail::applyTremolo (out, q, sr);
     detail::applyDrive (out, p.drive);
+
+    if (p.mode == Mode::Riser && p.dryAtEnd)
+    {
+        const float pk = detail::peakOf (out);
+        if (pk > 1e-9f) for (size_t i = 0; i < out.size(); ++i) { out.l[i] /= pk; out.r[i] /= pk; }
+        Buf w = s;                                              // peak-normalised word
+        for (size_t i = 0; i < w.size(); ++i) { w.l[i] *= p.takeLevel; w.r[i] *= p.takeLevel; }
+        detail::fadeEdges (out, 0, (size_t) (0.001 * sr));     // tiny fade so the junction never clicks
+        const size_t start = out.size();
+        out.l.insert (out.l.end(), w.l.begin(), w.l.end());
+        out.r.insert (out.r.end(), w.r.begin(), w.r.end());
+        if (info) { info->takeStart = start; info->takeLen = w.size(); }
+    }
     detail::finalize (out, p, sr);
     return out;
 }

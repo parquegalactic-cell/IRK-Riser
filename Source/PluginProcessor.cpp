@@ -47,7 +47,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     pct (ids::tone, "Tone", 0.6f);
     pct (ids::width, "Width", 1.f, 2.f);
     pct (ids::build, "Build", 0.5f);
-    layout.add (std::make_unique<Bool> (pid (ids::dryEnd), "Dry Word At End", false));
+    layout.add (std::make_unique<Bool> (pid (ids::dryEnd), "Take After Riser", true));
     layout.add (std::make_unique<Float> (pid (ids::pitch), "Pitch Rise", R (0.f, 24.f, 0.1f), 0.f));
     layout.add (std::make_unique<Float> (pid (ids::curve), "Pitch Curve", R (0.f, 1.f, 0.001f), 0.5f));
     pct (ids::sweep, "Filter Sweep", 0.f);
@@ -390,10 +390,11 @@ void IrkRiserAudioProcessor::doRender()
     }
     if (! t) return;
     const irk::Params p = buildParams();
-    irk::Buf o = irk::render (*t, a, b, p, takeSr);
+    irk::RenderInfo ri;
+    irk::Buf o = irk::render (*t, a, b, p, takeSr, &ri);
 
     irk::Buf ba;
-    if (! o.empty())
+    if (! o.empty() && ri.takeLen == 0)
     {
         irk::Buf dry = irk::slice (*t, a, b);
         const float pk = irk::detail::peakOf (dry);
@@ -410,6 +411,7 @@ void IrkRiserAudioProcessor::doRender()
         juce::ScopedLock sl (outLock);
         outBuf.l.swap (o.l); outBuf.r.swap (o.r);
         baBuf.l.swap (ba.l); baBuf.r.swap (ba.r);
+        takeStartAtomic = ri.takeLen > 0 ? ri.takeStart : 0;
         outLenAtomic = outBuf.size(); baLenAtomic = baBuf.size();
         if (previewPos.load() >= std::max (outBuf.size(), baBuf.size())) previewPos = 0;
         if (outLenAtomic.load() > 0 && autoPreview.exchange (false)) { previewPos = 0; previewing = true; }
@@ -457,6 +459,8 @@ bool IrkRiserAudioProcessor::exportWav (const juce::File& dest) const
     {
         const juce::ScopedLock sl (outLock);
         copy = outBuf;
+        const size_t ts = takeStartAtomic.load();
+        if (ts > 0 && ts < copy.size()) { copy.l.resize (ts); copy.r.resize (ts); }   // export the riser only: the vocal is already in the DAW
     }
     if (copy.empty()) return false;
     dest.deleteFile();
@@ -482,6 +486,7 @@ IrkRiserAudioProcessor::UiSnapshot IrkRiserAudioProcessor::getUi() const
         s.hasTake = take != nullptr; s.takeLen = take ? take->size() : 0;
     }
     s.outLen = outLenAtomic.load();
+    s.takeFrac = (s.outLen > 0 && takeStartAtomic.load() > 0) ? (float) ((double) takeStartAtomic.load() / (double) s.outLen) : -1.f;
     return s;
 }
 
@@ -557,7 +562,7 @@ void IrkRiserAudioProcessor::randomize()
         if (chance (0.35f)) setV ("hpRise", rnd (0.2f, 0.7f));
         if (chance (0.25f)) setV ("noise", rnd (0.1f, 0.5f));
         if (chance (0.15f) || t == 4) { setV ("tremOn", 1.f); setV ("tremRate", (float) r.nextInt (6)); setV ("tremDepth", rnd (0.5f, 1.f)); setV ("tremAccel", rnd (0.f, 0.8f)); }
-        if (chance (0.2f)) setV ("dryEnd", 1.f);
+        if (chance (0.2f)) setV ("dryEnd", 0.f);
         if (chance (0.25f)) setV ("endFade", rnd (0.1f, 0.6f));
     }
     if (chance (0.2f)) { setV ("phaserOn", 1.f); setV ("phaserMix", rnd (0.3f, 0.8f)); }

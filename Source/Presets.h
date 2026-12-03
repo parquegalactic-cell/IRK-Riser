@@ -17,6 +17,11 @@ inline const std::vector<IrkPreset>& irkPresets()
 {
     static const std::vector<IrkPreset> p = {
         // ------------------------------------------------------------------ REVERSE
+        { "REVERSE", "Wave Rise 1 Bar",     { { "type", 0 }, { "length", 3 }, { "size", 0.60f }, { "tone", 0.65f }, { "build", 0.60f }, { "sweep", 0.15f }, { "hpRise", 0.15f } } },
+        { "REVERSE", "Wave Rise 2 Bars",    { { "type", 0 }, { "length", 5 }, { "size", 0.75f }, { "tone", 0.60f }, { "build", 0.65f }, { "sweep", 0.20f }, { "width", 1.4f } } },
+        { "REVERSE", "Wave Quick 2 Beats",  { { "type", 0 }, { "length", 1 }, { "size", 0.35f }, { "tone", 0.70f }, { "build", 0.60f } } },
+        { "REVERSE", "Wave Wide 4 Bars",    { { "type", 0 }, { "length", 7 }, { "size", 0.90f }, { "tone", 0.55f }, { "build", 0.75f }, { "width", 1.7f }, { "sweep", 0.30f } } },
+        { "REVERSE", "Wave Shimmer",        { { "type", 1 }, { "length", 5 }, { "size", 0.70f }, { "tone", 0.80f }, { "build", 0.60f }, { "width", 1.5f } } },
         { "REVERSE", "Clean Reverse",       { { "type", 0 }, { "length", 5 }, { "size", 0.70f }, { "tone", 0.60f }, { "build", 0.50f }, { "sweep", 0.15f } } },
         { "REVERSE", "Short Lift 1 Bar",    { { "type", 0 }, { "length", 3 }, { "size", 0.40f }, { "tone", 0.75f }, { "build", 0.30f } } },
         { "REVERSE", "Tight 1 Beat Suck",   { { "type", 0 }, { "length", 0 }, { "size", 0.25f }, { "tone", 0.70f }, { "build", 0.60f }, { "endFade", 0.0f } } },
