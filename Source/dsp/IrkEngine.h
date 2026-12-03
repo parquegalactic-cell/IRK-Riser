@@ -61,6 +61,7 @@ struct Params
     double tremRateBeats = 0.25;   // note length in beats
     float tremDepth = 0.5f;
     float tremAccel = 0.f;         // 0..1  rate acceleration over the riser
+    int   tremWave = 0;            // 0 wave, 1 triangle, 2 square, 3 pulse, 4 sidechain
     float tremShape = 0.35f;       // 0 = soft sine wave .. 1 = hard gate
 
     bool  phaserOn = false;  float phaserMix = 0.5f;
@@ -537,6 +538,22 @@ inline void applyChorus (Buf& b, float mix, double sr)
     }
 }
 
+// Pump / wave shape: returns -1..1 (1 = full volume) for phase 0..1. wave: 0 Onda, 1 Triangulo, 2 Cuadrada, 3 Pulso, 4 Sidechain
+inline float tremShaped (int wave, double ph, float shape)
+{
+    float w;
+    switch (wave)
+    {
+        case 1:  w = (float) (4.0 * std::fabs (ph - 0.5) - 1.0); break;
+        case 2:  w = ph < 0.5 ? 1.f : -1.f; break;
+        case 3:  w = ph < 0.25 ? 1.f : -1.f; break;
+        case 4:  w = (float) (2.0 * ph - 1.0); break;
+        default: w = std::cos (kTwoPi * (float) ph); break;
+    }
+    const float k = 0.3f + shape * 8.f;           // shape: 0 = soft .. 1 = hard edges
+    return std::tanh (k * w) / std::tanh (k);
+}
+
 inline void applyTremolo (Buf& b, const Params& p, double sr)
 {
     const size_t n = b.size();
@@ -547,9 +564,7 @@ inline void applyTremolo (Buf& b, const Params& p, double sr)
         const double x = (double) i / (double) n;
         const double hz = baseHz * (1.0 + (double) p.tremAccel * 7.0 * x * x);
         phase += hz / sr;
-        const float s = std::sin (kTwoPi * (float) (phase - std::floor (phase)));
-        const float k = 0.3f + p.tremShape * 8.f;
-        const float shaped = std::tanh (k * s) / std::tanh (k);             // sine .. square
+        const float shaped = tremShaped (p.tremWave, phase - std::floor (phase), p.tremShape);
         const float g = 1.f - p.tremDepth * 0.5f * (1.f - shaped);
         b.l[i] *= g; b.r[i] *= g;
     }

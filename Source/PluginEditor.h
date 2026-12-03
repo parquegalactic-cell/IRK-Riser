@@ -44,6 +44,7 @@ public:
     Knob (juce::AudioProcessorValueTreeState& apvts, const juce::String& id, const juce::String& title,
           std::function<juce::String (double)> fmt, const juce::String& help);
     void resized() override;
+    std::function<void()> onTouch;                 // called when the user starts dragging
 private:
     juce::Slider slider;
     juce::Label name, value;
@@ -56,6 +57,7 @@ public:
     Segmented (juce::AudioProcessorValueTreeState& apvts, const juce::String& id, juce::StringArray labels);
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
+    std::function<void()> onTouch;
 private:
     juce::StringArray labels;
     int index = 0;
@@ -173,6 +175,23 @@ private:
     float hoverX = -1.f;
 };
 
+// ---- pump / wave shape: live drawing of the curve. Drag = shape (left/right) and depth (up/down), right-click = pick a shape
+class ShapeView : public juce::Component
+{
+public:
+    explicit ShapeView (IrkRiserAudioProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    std::function<void()> onTouch;
+private:
+    IrkRiserAudioProcessor& proc;
+    float startShape = 0.f, startDepth = 0.f;
+    void setParam (const juce::String& id, float plain);
+    float getParam (const juce::String& id) const;
+};
+
 class DragButton : public juce::Component
 {
 public:
@@ -214,7 +233,9 @@ private:
     void timerCallback() override;
     void mouseEnter (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
+    bool keyPressed (const juce::KeyPress&) override;
     void layoutControls();
+    void enablePump();
     void applyMode();
     bool stutterMode() const { return proc.apvts.getRawParameterValue (ids::mode)->load() > 0.5f; }
     void showHelpFor (juce::Component*);
@@ -238,24 +259,26 @@ private:
     ArrowSelector typeSel;
     DragButton dragBtn;
     HelpOverlay helpOverlay;
-    juce::TextButton captureBtn { "CAPTURE" }, previewBtn { "PREVIEW" }, clearBtn { "CLEAR" }, helpBtn { "?" };
-    juce::ToggleButton loopBtn { "LOOP" }, hostBtn { "HOST" }, dryBtn { "TAKE AFTER RISER" }, tremBtn { "ON" },
+    juce::TextButton captureBtn { "GRABAR" }, previewBtn { "ESCUCHAR" }, clearBtn { "BORRAR" }, helpBtn { "?" };
+    juce::ToggleButton loopBtn { "REPETIR" }, hostBtn { "DAW" }, dryBtn { "CON TU TOMA" }, tremBtn { "ON" },
         phaserBtn { "PHASER" }, chorusBtn { "CHORUS" }, echoBtn { "ECHO" }, reverseBtn { "REVERSE" }, accelBtn { "ACCEL x2" };
-    juce::ComboBox lengthBox, tremRateBox, rateBox;
+    juce::ComboBox rateBox;
+    ShapeView shapeView;
+    Segmented lengthSeg, waveSel, rateSeg;
 
-    std::unique_ptr<Knob> kPitch, kCurve, kSweep, kHp, kNoise, kBuild, kDrive, kDriveS, kSize, kTone, kWidth, kTremDepth, kTremAccel,
+    std::unique_ptr<Knob> kTremShape, kPitch, kCurve, kSweep, kHp, kNoise, kBuild, kDrive, kDriveS, kSize, kTone, kWidth, kTremDepth, kTremAccel,
         kPhaserMix, kChorusMix, kEchoMix, kLowCut, kLevel, kEndFade, kRepeats, kFade, kPan, kRevLevel;
 
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     std::unique_ptr<BA> aLoop, aHost, aDry, aTrem, aPhaser, aChorus, aEcho, aReverse, aAccel;
-    std::unique_ptr<CA> aLength, aTremRate, aRate;
+    std::unique_ptr<CA> aRate;
 
     uint32_t lastVersion = 0xffffffff;
     bool lastStutter = false;
     float scale = 1.f;
     juce::String helpText;
-    static constexpr int W = 900, H = 834;
+    static constexpr int W = 900, H = 970, helpY = 928;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IrkRiserAudioProcessorEditor)
 };

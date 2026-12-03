@@ -13,7 +13,7 @@ inline const juce::String mode { "mode" }, type { "type" }, length { "length" },
     lowCut { "lowCut" }, level { "level" }, repeats { "repeats" }, rate { "rate" }, fadeIn { "fadeIn" }, pan { "pan" },
     reverse { "reverse" }, accel { "accel" }, revLevel { "revLevel" }, bpmAuto { "bpmAuto" }, bpm { "bpm" },
     monitor { "monitor" }, loop { "loop" }, drive { "drive" }, curve { "curve" }, hpRise { "hpRise" },
-    endFade { "endFade" }, echoOn { "echoOn" }, echoMix { "echoMix" };
+    endFade { "endFade" }, echoOn { "echoOn" }, echoMix { "echoMix" }, tremWave { "tremWave" }, tremShape { "tremShape" };
 }
 
 class IrkRiserAudioProcessor : public juce::AudioProcessor,
@@ -62,6 +62,8 @@ public:
     // --- preview / export
     void startPreview();
     void stopPreview() { previewing = false; }
+    void togglePlay();
+    float cursorFraction() const { return cursor.load(); }
     void seekPreview (float fraction);                       // 0..1 over the previewed audio, starts playing if stopped
     bool isPreviewing() const { return previewing.load(); }
     float previewFraction() const;
@@ -76,7 +78,7 @@ public:
         std::vector<float> takeMin, takeMax, outMin, outMax;
         std::vector<irk::Seg> words;
         size_t takeLen = 0, outLen = 0, selA = 0, selB = 0;
-        float takeFrac = -1.f;
+        float selFrac = -1.f, riserFrac = -1.f;
         double sr = 44100.0;
         bool hasTake = false;
     };
@@ -135,7 +137,10 @@ private:
 
     mutable juce::CriticalSection outLock;            // rendered audio read by audio thread
     irk::Buf outBuf, baBuf;
-    std::atomic<size_t> outLenAtomic { 0 }, baLenAtomic { 0 }, takeStartAtomic { 0 };
+    std::atomic<size_t> outLenAtomic { 0 }, baLenAtomic { 0 }, selStartAtomic { 0 }, riserStartAtomic { 0 };
+    irk::Buf expBuf;                                  // riser only: what gets dragged into the DAW
+    std::atomic<float> cursor { 0.f };                // where playback starts (click / space)
+    std::atomic<bool> cursorUser { false };
     static constexpr int kScope = 8192;
     float scopeBuf[kScope] {};
     std::atomic<int> scopeWrite { 0 };

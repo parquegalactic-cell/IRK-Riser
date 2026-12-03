@@ -130,6 +130,20 @@ int main (int argc, char** argv)
         const auto r = render (take, sel.a, sel.b, p, 44100);
         std::printf ("long riser (8 bars @90): %.2fs\n", (double) r.size() / 44100);
     }
+    { // pump shapes: all finite, in range, and clearly different from each other
+        float sums[5];
+        for (int w = 0; w < 5; ++w)
+        {
+            double acc = 0;
+            for (int i = 0; i < 1000; ++i) { const float v = detail::tremShaped (w, i / 1000.0, 0.5f); if (!(v >= -1.001f && v <= 1.001f)) ++fails; acc += v; }
+            sums[w] = (float) acc;
+        }
+        std::printf ("pump shapes mean: %.2f %.2f %.2f %.2f %.2f\n", sums[0]/1000, sums[1]/1000, sums[2]/1000, sums[3]/1000, sums[4]/1000);
+        if (!(sums[3] < sums[2] - 100.f)) ++fails;    // pulse is mostly "closed" vs square
+        Params p; p.bpm = 90; p.lengthBeats = 4; p.tremOn = true; p.tremWave = 4; p.tremShape = 0.9f; p.tremDepth = 1.f;
+        const auto r = render (take, sel.a, sel.b, p, sr);
+        if (r.empty() || detail::peakOf (r) > 1.0f) ++fails;
+    }
     std::printf (fails ? "\nFAILED %d\n" : "\nALL OK\n", fails);
     return fails ? 1 : 0;
 }

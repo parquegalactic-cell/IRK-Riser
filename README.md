@@ -35,3 +35,11 @@ VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabr
 - El preview ahora funciona como en los videos: se ve la toma, el riser crece hacia la palabra y luego suena la toma (botón **TAKE AFTER RISER**, activado por defecto). Una línea marca dónde termina el riser y empieza la toma.
 - Al arrastrar a FL Studio se exporta solo el riser (tu vocal ya está en la pista): colócalo justo antes de la palabra.
 - Nuevos presets "Wave Rise" al inicio de la lista (1 bar, 2 bars, 2 beats, wide, shimmer).
+
+## Novedades v0.4
+- **PUMP / ONDA** ahora es el bloque grande del centro: dibujo de la curva en vivo (arrastra ←→ = forma, ↑↓ = fuerza, clic derecho = elegir forma), 5 formas (Onda, Triángulo, Cuadrada, Pulso, Sidechain), velocidad, fuerza, forma y acelerar. Se activa solo al tocarlo.
+- 12 presets nuevos de categoría PUMP (Slow Pump, Square Pump, Sidechain Swell...).
+- **CON TU TOMA**: escuchas la toma completa con el riser cayendo justo en tu palabra, con transición limpia (fundido corto). El marcador blanco es el punto de inicio: clic = reproducir desde ahí, **ESPACIO** = play/pausa y vuelve a sonar desde ese punto.
+- **LARGO** en compases con botones (¼ ... 8) y los segundos que dura; por defecto 1 compás.
+- Botón **ARRASTRAR AL DAW** grande a todo lo ancho.
+- Textos de funcionamiento en español.

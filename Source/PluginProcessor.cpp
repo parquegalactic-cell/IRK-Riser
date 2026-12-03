@@ -42,12 +42,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     layout.add (std::make_unique<Choice> (pid (ids::type), "Riser Type",
                                           juce::StringArray { "Clean Reverse", "Shimmer Wash", "Stutter Build", "Granular Swell", "Gated Pulse", "Tape Rise" }, 0));
     layout.add (std::make_unique<Choice> (pid (ids::length), "Length",
-                                          juce::StringArray { "1 beat", "2 beats", "3 beats", "1 bar", "1.5 bars", "2 bars", "3 bars", "4 bars", "6 bars", "8 bars" }, 5));
+                                          juce::StringArray { "1 tiempo", "2 tiempos", "3 tiempos", "1 compás", "1.5 compases", "2 compases", "3 compases", "4 compases", "6 compases", "8 compases" }, 3));
     pct (ids::size, "Size", 0.7f);
     pct (ids::tone, "Tone", 0.6f);
     pct (ids::width, "Width", 1.f, 2.f);
     pct (ids::build, "Build", 0.5f);
-    layout.add (std::make_unique<Bool> (pid (ids::dryEnd), "Take After Riser", true));
+    layout.add (std::make_unique<Bool> (pid (ids::dryEnd), "With Take", true));
     layout.add (std::make_unique<Float> (pid (ids::pitch), "Pitch Rise", R (0.f, 24.f, 0.1f), 0.f));
     layout.add (std::make_unique<Float> (pid (ids::curve), "Pitch Curve", R (0.f, 1.f, 0.001f), 0.5f));
     pct (ids::sweep, "Filter Sweep", 0.f);
@@ -60,6 +60,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     layout.add (std::make_unique<Choice> (pid (ids::tremRate), "Tremolo Rate", rates, 3));
     pct (ids::tremDepth, "Tremolo Depth", 0.5f);
     pct (ids::tremAccel, "Tremolo Accel", 0.f);
+    layout.add (std::make_unique<Choice> (pid (ids::tremWave), "Pump Shape", juce::StringArray { "Onda", "Triángulo", "Cuadrada", "Pulso", "Sidechain" }, 0));
+    pct (ids::tremShape, "Pump Hardness", 0.35f);
 
     layout.add (std::make_unique<Bool> (pid (ids::phaserOn), "Phaser On", false));
     pct (ids::phaserMix, "Phaser Mix", 0.5f);
@@ -211,7 +213,9 @@ void IrkRiserAudioProcessor::seekPreview (float f)
     const int mm = (int) getf (ids::monitor);
     const size_t len = (mm == 2 && baLenAtomic.load() > 0) ? baLenAtomic.load() : outLenAtomic.load();
     if (len == 0) return;
-    previewPos = (size_t) ((double) juce::jlimit (0.f, 0.999f, f) * (double) len);
+    cursor = juce::jlimit (0.f, 0.999f, f);
+    cursorUser = true;
+    previewPos = (size_t) ((double) cursor.load() * (double) len);
     previewing = true;
 }
 
@@ -241,7 +245,7 @@ void IrkRiserAudioProcessor::clearTake()
     }
     {
         juce::ScopedLock sl (outLock);
-        outBuf.clear(); baBuf.clear(); outLenAtomic = 0; baLenAtomic = 0;
+        outBuf.clear(); baBuf.clear(); expBuf.clear(); outLenAtomic = 0; baLenAtomic = 0;
     }
     uiVersion++;
 }
@@ -257,6 +261,7 @@ void IrkRiserAudioProcessor::setTake (irk::Buf&& b)
         take = std::make_shared<const irk::Buf> (std::move (b));
         words = std::move (words2);
         selA = sel.a; selB = sel.b;
+        cursorUser = false;
         takeMin = std::move (mn); takeMax = std::move (mx);
         takeSr = sr;
     }
@@ -317,6 +322,7 @@ void IrkRiserAudioProcessor::setSelection (size_t a, size_t b)
         b = std::min (b, take->size());
         if (b <= a + 64) return;
         selA = a; selB = b;
+        cursorUser = false;
     }
     renderPending = true;
     uiVersion++;
@@ -331,7 +337,8 @@ irk::Params IrkRiserAudioProcessor::buildParams() const
     p.bpm = std::max (20.0, effBpm.load());
     p.lengthBeats = lengthBeatsTable[juce::jlimit (0, 9, (int) getf (ids::length))];
     p.size = getf (ids::size); p.tone = getf (ids::tone); p.width = getf (ids::width); p.build = getf (ids::build);
-    p.dryAtEnd = getf (ids::dryEnd) > 0.5f;
+    p.dryAtEnd = false;
+    p.tremWave = juce::jlimit (0, 4, (int) getf (ids::tremWave)); p.tremShape = getf (ids::tremShape);
     p.pitchCurve = getf (ids::curve); p.hpRise = getf (ids::hpRise); p.drive = getf (ids::drive);
     p.endFade = getf (ids::endFade); p.echoOn = getf (ids::echoOn) > 0.5f; p.echoMix = getf (ids::echoMix);
     p.pitchRise = getf (ids::pitch); p.sweep = getf (ids::sweep); p.noise = getf (ids::noise);
@@ -390,31 +397,64 @@ void IrkRiserAudioProcessor::doRender()
     }
     if (! t) return;
     const irk::Params p = buildParams();
-    irk::RenderInfo ri;
-    irk::Buf o = irk::render (*t, a, b, p, takeSr, &ri);
+    irk::Buf o = irk::render (*t, a, b, p, takeSr);
+    const bool ctxOn = getf (ids::dryEnd) > 0.5f && p.mode == irk::Mode::Riser && ! o.empty();
 
-    irk::Buf ba;
-    if (! o.empty() && ri.takeLen == 0)
+    irk::Buf expo = o, view, ba;
+    size_t riserStart = (size_t) -1, selStart = 0;
+    if (ctxOn)
     {
-        irk::Buf dry = irk::slice (*t, a, b);
-        const float pk = irk::detail::peakOf (dry);
-        if (pk > 1e-6f) for (size_t i = 0; i < dry.size(); ++i) { dry.l[i] *= 0.89f / pk; dry.r[i] *= 0.89f / pk; }
-        irk::detail::fadeEdges (dry, 96, 192);
-        const size_t gap = (size_t) (0.35 * takeSr);
-        ba.resize (dry.size() + gap + o.size());
-        irk::detail::addInto (ba, dry, 0);
-        irk::detail::addInto (ba, o, dry.size() + gap);
+        // full take with the riser mixed in so that it lands exactly on the selected word
+        const size_t L = o.size(), nTake = t->size();
+        const size_t pre = L > a ? L - a : 0;
+        riserStart = pre + a - L; selStart = pre + a;
+        view.resize (pre + nTake);
+        for (size_t i = 0; i < nTake; ++i) { view.l[pre + i] = t->l[i]; view.r[pre + i] = t->r[i]; }
+        float selPk = 0.f;
+        for (size_t i = a; i < std::min (b, nTake); ++i) selPk = std::max ({ selPk, std::fabs (t->l[i]), std::fabs (t->r[i]) });
+        const float gain = selPk > 1e-4f ? selPk / 0.89f : 1.f;
+        const size_t nOut = (size_t) (0.030 * takeSr), nIn = (size_t) (0.006 * takeSr);
+        for (size_t i = 0; i < L; ++i)
+        {
+            float g = gain;
+            if (i < nIn) g *= 0.5f * (1.f - std::cos (juce::MathConstants<float>::pi * (float) i / (float) nIn));
+            if (i + nOut >= L) g *= 0.5f * (1.f + std::cos (juce::MathConstants<float>::pi * (float) (i + nOut - L) / (float) nOut));
+            view.l[riserStart + i] += o.l[i] * g; view.r[riserStart + i] += o.r[i] * g;
+        }
+        float pk = 0.f;
+        for (size_t i = 0; i < view.size(); ++i) pk = std::max ({ pk, std::fabs (view.l[i]), std::fabs (view.r[i]) });
+        if (pk > 0.95f) { const float k = 0.95f / pk; for (size_t i = 0; i < view.size(); ++i) { view.l[i] *= k; view.r[i] *= k; } }
     }
+    else
+    {
+        view = o;
+        if (! o.empty() && p.mode == irk::Mode::Riser)
+        {
+            irk::Buf dry = irk::slice (*t, a, b);
+            const float pk = irk::detail::peakOf (dry);
+            if (pk > 1e-6f) for (size_t i = 0; i < dry.size(); ++i) { dry.l[i] *= 0.89f / pk; dry.r[i] *= 0.89f / pk; }
+            irk::detail::fadeEdges (dry, 96, 192);
+            const size_t gap = (size_t) (0.35 * takeSr);
+            ba.resize (dry.size() + gap + o.size());
+            irk::detail::addInto (ba, dry, 0);
+            irk::detail::addInto (ba, o, dry.size() + gap);
+        }
+    }
+    o = std::move (view);
     std::vector<float> mn, mx;
     peaksOf (o, mn, mx);
     {
         juce::ScopedLock sl (outLock);
         outBuf.l.swap (o.l); outBuf.r.swap (o.r);
         baBuf.l.swap (ba.l); baBuf.r.swap (ba.r);
-        takeStartAtomic = ri.takeLen > 0 ? ri.takeStart : 0;
+        expBuf = std::move (expo);
+        riserStartAtomic = riserStart; selStartAtomic = selStart;
         outLenAtomic = outBuf.size(); baLenAtomic = baBuf.size();
         if (previewPos.load() >= std::max (outBuf.size(), baBuf.size())) previewPos = 0;
-        if (outLenAtomic.load() > 0 && autoPreview.exchange (false)) { previewPos = 0; previewing = true; }
+        if (ctxOn && ! cursorUser.load())
+            cursor = std::max (0.f, (float) ((double) riserStart - 0.6 * takeSr) / (float) std::max<size_t> (1, outBuf.size()));
+        else if (! ctxOn && ! cursorUser.load()) cursor = 0.f;
+        if (outLenAtomic.load() > 0 && autoPreview.exchange (false)) { previewPos = (size_t) ((double) cursor.load() * (double) outBuf.size()); previewing = true; }
     }
     {
         juce::ScopedLock sl (dataLock);
@@ -427,8 +467,14 @@ void IrkRiserAudioProcessor::doRender()
 void IrkRiserAudioProcessor::startPreview()
 {
     if (! hasOutput()) return;
-    previewPos = 0;
+    previewPos = (size_t) ((double) cursor.load() * (double) std::max (outLenAtomic.load(), (size_t) 1));
     previewing = true;
+}
+
+void IrkRiserAudioProcessor::togglePlay()
+{
+    if (previewing.load()) { previewing = false; return; }
+    startPreview();
 }
 
 float IrkRiserAudioProcessor::previewFraction() const
@@ -459,8 +505,7 @@ bool IrkRiserAudioProcessor::exportWav (const juce::File& dest) const
     {
         const juce::ScopedLock sl (outLock);
         copy = outBuf;
-        const size_t ts = takeStartAtomic.load();
-        if (ts > 0 && ts < copy.size()) { copy.l.resize (ts); copy.r.resize (ts); }   // export the riser only: the vocal is already in the DAW
+        if (! expBuf.empty()) copy = expBuf;                // riser only: the vocal is already in the DAW
     }
     if (copy.empty()) return false;
     dest.deleteFile();
@@ -486,7 +531,11 @@ IrkRiserAudioProcessor::UiSnapshot IrkRiserAudioProcessor::getUi() const
         s.hasTake = take != nullptr; s.takeLen = take ? take->size() : 0;
     }
     s.outLen = outLenAtomic.load();
-    s.takeFrac = (s.outLen > 0 && takeStartAtomic.load() > 0) ? (float) ((double) takeStartAtomic.load() / (double) s.outLen) : -1.f;
+    if (s.outLen > 0 && riserStartAtomic.load() != (size_t) -1)
+    {
+        s.selFrac = (float) ((double) selStartAtomic.load() / (double) s.outLen);
+        s.riserFrac = (float) ((double) riserStartAtomic.load() / (double) s.outLen);
+    }
     return s;
 }
 
@@ -526,6 +575,7 @@ void IrkRiserAudioProcessor::applyPreset (int index)
             rp->endChangeGesture();
         }
     currentPreset = index;
+    cursorUser = false;
     autoPreview = true;               // hear every preset immediately: fast A/B-ing
     renderPending = true;
     uiVersion++;
