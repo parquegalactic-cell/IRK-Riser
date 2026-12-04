@@ -73,6 +73,7 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    std::vector<std::pair<int, juce::String>> groups;   // optional section headers for the popup list
 private:
     juce::StringArray choices;
     int index = 0;
@@ -195,10 +196,22 @@ private:
     float getParam (const juce::String& id) const;
 };
 
+// big readable explanation panel that opens over the plugin (used by the "?" dots)
+class HelpCard : public juce::Component
+{
+public:
+    void show (const juce::String& t, const juce::String& b) { title = t; body = b; setVisible (true); toFront (false); repaint(); }
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override { setVisible (false); }
+private:
+    juce::String title, body;
+};
+
 class HelpDot : public juce::Component
 {
 public:
     HelpDot (const juce::String& title, const juce::String& body);
+    std::function<void (const juce::String&, const juce::String&)> onOpen;
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
@@ -254,6 +267,7 @@ private:
     void enablePump();
     void applyMode();
     bool stutterMode() const { return proc.apvts.getRawParameterValue (ids::mode)->load() > 0.5f; }
+    bool seqType() const { return ! stutterMode() && (int) proc.apvts.getRawParameterValue (ids::type)->load() >= (int) irk::Type::HypeRepeat; }
     void showHelpFor (juce::Component*);
 
     struct Card { juce::String title; juce::Rectangle<int> r; };
@@ -275,6 +289,7 @@ private:
     ArrowSelector typeSel;
     DragButton dragBtn;
     HelpOverlay helpOverlay;
+    HelpCard helpCard;
     juce::TextButton captureBtn { "GRABAR" }, previewBtn { "ESCUCHAR" }, clearBtn { "BORRAR" }, helpBtn { "?" };
     juce::ToggleButton loopBtn { "REPETIR" }, hostBtn { "DAW" }, dryBtn { "CON TU TOMA" }, tremBtn { "ON" },
         phaserBtn { "PHASER" }, chorusBtn { "CHORUS" }, echoBtn { "ECHO" }, reverseBtn { "REVERSE" }, accelBtn { "ACCEL x2" };
@@ -284,7 +299,7 @@ private:
     ShapeView shapeView;
     Segmented lengthSeg, waveSel, rateSeg;
 
-    std::unique_ptr<Knob> kTremShape, kPitch, kCurve, kSweep, kHp, kNoise, kBuild, kDrive, kDriveS, kSize, kTone, kWidth, kTremDepth, kTremAccel,
+    std::unique_ptr<Knob> kSeqDens, kSeqSlices, kSeqGate, kSeqSwing, kSeqAccel, kSeqSeed, kTremShape, kPitch, kCurve, kSweep, kHp, kNoise, kBuild, kDrive, kDriveS, kSize, kTone, kWidth, kTremDepth, kTremAccel,
         kPhaserMix, kChorusMix, kEchoMix, kLowCut, kLevel, kEndFade, kRepeats, kFade, kPan, kRevLevel;
 
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -293,7 +308,7 @@ private:
     std::unique_ptr<CA> aRate;
 
     uint32_t lastVersion = 0xffffffff;
-    bool lastStutter = false;
+    bool lastStutter = false, lastSeq = false;
     float scale = 1.f;
     juce::String helpText;
     static constexpr int W = 900, H = 1054, helpY = 1012;

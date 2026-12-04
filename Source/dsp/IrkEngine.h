@@ -24,12 +24,18 @@ struct Buf
 struct Seg { size_t a = 0, b = 0; };
 
 enum class Mode { Riser = 0, Stutter = 1 };
-enum class Type { CleanReverse = 0, ShimmerWash, StutterBuild, GranularSwell, GatedPulse, TapeRise, Count };
+enum class Type { CleanReverse = 0, ShimmerWash, StutterBuild, GranularSwell, GatedPulse, TapeRise,
+                  // sequencer family (cut the take into pieces and arrange them)
+                  HypeRepeat, Siren, RandomChops, Roll, TapeStop, ChopsTrap, Chops4x4, ChopsSync, VoiceRolls, VoiceMelody, ChopsChaos,
+                  BeatCuts, BeatStutter, BeatRoll, ReverseDrop, Count };
+inline bool isSeqType (Type t) { return (int) t >= (int) Type::HypeRepeat; }
 
 inline const char* typeName (int t)
 {
-    static const char* n[] = { "CLEAN REVERSE", "SHIMMER WASH", "STUTTER BUILD", "GRANULAR SWELL", "GATED PULSE", "TAPE RISE" };
-    return n[std::clamp (t, 0, 5)];
+    static const char* n[] = { "CLEAN REVERSE", "SHIMMER WASH", "STUTTER BUILD", "GRANULAR SWELL", "GATED PULSE", "TAPE RISE",
+                               "HYPE REPETIDO", "SIRENA", "TROCITOS AL AZAR", "ROLL ACELERADO", "TAPE STOP", "CHOPS TRAP", "CHOPS 4x4", "CHOPS SINCOPADOS",
+                               "VOZ EN ROLLS", "MELODIA DE VOZ", "CHOPS CAOTICOS", "BEAT: CORTES", "BEAT: STUTTER", "BEAT: ROLL DE CAJA", "BEAT: REVERSO + DROP" };
+    return n[std::clamp (t, 0, (int) Type::Count - 1)];
 }
 
 struct Params
@@ -79,6 +85,14 @@ struct Params
     bool   reverse = false;
     bool   accel = false;          // "x2": repeats speed up
     float  reverbLevel = 0.3f;     // 0..1
+
+    // sequencer family
+    float seqDens = 0.55f;         // 0..1 how many steps are played
+    int   seqSlices = 8;           // 2..16 pieces the take is cut into
+    float seqGate = 0.7f;          // 0..1 note length inside its step
+    float seqSwing = 0.f;          // 0..1
+    float seqAccel = 0.5f;         // 0..1 how fast repeats speed up / the tape stops
+    uint32_t seqSeed = 5;
 
     uint32_t seed = 1;
 };
@@ -700,8 +714,301 @@ inline Buf renderStutter (const Buf& s, const Params& p, double sr)
     return out;
 }
 
+
+// ---------------------------------------------------------------------------------------------- sequencer family
+namespace detail
+{
+inline Buf tileTo (const Buf& s, size_t L)
+{
+    Buf o; o.resize (L);
+    if (s.empty()) return o;
+    for (size_t i = 0; i < L; ++i) { o.l[i] = s.l[i % s.size()]; o.r[i] = s.r[i % s.size()]; }
+    return o;
+}
+
+// one piece of the source, optionally reversed and pitched, cut to maxLen with soft edges, added into dst
+inline void putPiece (Buf& dst, const Buf& src, size_t from, size_t n, size_t at, size_t maxLen, float semis, bool rev, float gain, double sr, float pan = 0.f)
+{
+    if (src.empty() || at >= dst.size()) return;
+    from = std::min (from, src.size() - 1);
+    n = std::min (n, src.size() - from);
+    if (n < 16) return;
+    Buf pc = slice (src, from, from + n);
+    if (rev) pc = reversed (pc);
+    if (std::fabs (semis) > 0.01f) pc = resampleConst (pc, std::pow (2.0, (double) semis / 12.0));
+    if (pc.size() > maxLen) { pc.l.resize (maxLen); pc.r.resize (maxLen); }
+    fadeEdges (pc, (size_t) (0.0015 * sr), std::max<size_t> ((size_t) (0.003 * sr), std::min<size_t> (pc.size() / 4, (size_t) (0.012 * sr))));
+    const float a = (0.5f + 0.5f * pan) * kPi * 0.5f;
+    const float gl = std::cos (a) * 1.4142f * gain, gr = std::sin (a) * 1.4142f * gain;
+    for (size_t i = 0; i < pc.size() && at + i < dst.size(); ++i) { dst.l[at + i] += pc.l[i] * gl; dst.r[at + i] += pc.r[i] * gr; }
+}
+
+inline int quantScale (float semis, int scale)
+{
+    int st = (int) std::lround (semis);
+    if (scale <= 0) return st;
+    static const int mnr[] = { 0, 2, 3, 5, 7, 8, 10 };
+    int best = st, bd = 99;
+    for (int o = -2; o <= 2; ++o) for (int k = 0; k < 7; ++k) { const int c = o * 12 + mnr[k]; if (std::abs (c - st) < bd) { bd = std::abs (c - st); best = c; } }
+    return best;
+}
+
+struct SeqPattern { int slice[16]; float pitch[16]; int fx[16]; };
+
+// style: 0 trap, 1 four-on-the-floor, 2 syncopated, 3 rolls, 4 melodic, 5 chaos
+inline SeqPattern genPattern (int style, float density, int nSlices, uint32_t seed)
+{
+    SeqPattern pt {};
+    Rng r (0x51ED + 7919u * seed + 31u * (uint32_t) style);
+    const int n = std::max (1, nSlices);
+    int seq = 0;
+    for (int i = 0; i < 16; ++i)
+    {
+        float prob = 0.f;
+        switch (style)
+        {
+            case 0: { static const float w[16] = { 1, .1f, .2f, .7f, .1f, .3f, .6f, .1f, .9f, .1f, .5f, .2f, .3f, .1f, .7f, .3f }; prob = w[i]; break; }
+            case 1: prob = (i % 4 == 0) ? 1.f : ((i % 2 == 0) ? 0.35f : 0.12f); break;
+            case 2: { static const float w[16] = { 1, .1f, .15f, .9f, .1f, .15f, .8f, .1f, .15f, .8f, .1f, .85f, .1f, .15f, .8f, .2f }; prob = w[i]; break; }
+            case 3: prob = i < 8 ? 0.45f : 0.9f; break;
+            case 4: prob = 0.75f; break;
+            default: prob = 0.8f; break;
+        }
+        prob = std::clamp (prob * (0.35f + 1.3f * density), 0.f, 1.f);
+        if (i == 0) prob = std::max (prob, 0.9f);
+        pt.slice[i] = 0;
+        if (r.uni() > prob) continue;
+        pt.slice[i] = (style <= 1) ? (seq++ % n) + 1 : (int) (r.uni() * (float) n) % n + 1;
+        float st = 0.f;
+        if (style == 4) { static const float deg[] = { 0, 2, 4, 7, 9, 12, -5, -3, 5 }; st = deg[(int) (r.uni() * 9.f) % 9]; }
+        else if (style == 5) st = std::round (r.bi() * 12.f);
+        else if (r.uni() < 0.18f) st = r.uni() < 0.5f ? 12.f : -12.f;
+        pt.pitch[i] = (float) quantScale (st, style == 4 ? 1 : 0);
+        const float fr = r.uni();
+        if (style == 3) pt.fx[i] = i >= 8 ? (fr < 0.5f ? 3 : (fr < 0.8f ? 2 : 0)) : (fr < 0.3f ? 2 : 0);
+        else if (style == 5) pt.fx[i] = (int) (fr * 5.f) % 5;
+        else pt.fx[i] = fr < 0.12f ? 1 : (fr < 0.22f ? 2 : (fr < 0.26f ? 4 : 0));
+    }
+    return pt;
+}
+
+// sixteenth-note pattern player (slices of the take -> beat)
+inline Buf seqChops (const Buf& s, size_t L, int style, const Params& p, double sr)
+{
+    Buf out; out.resize (L);
+    const double beat = 60.0 / p.bpm * sr, step = beat * 0.25;
+    const int nSl = std::clamp (p.seqSlices, 2, 16);
+    const size_t sl = std::max<size_t> (32, s.size() / (size_t) nSl);
+    const int steps = (int) std::floor ((double) L / step);
+    SeqPattern pt {};
+    for (int i = 0; i < steps; ++i)
+    {
+        if (i % 16 == 0) pt = genPattern (style, p.seqDens, nSl, p.seqSeed + (uint32_t) (i / 16) * 3u);
+        const int k = i % 16;
+        if (pt.slice[k] == 0) continue;
+        const double sw = (i & 1) ? p.seqSwing * 0.5 * step : 0.0;
+        const size_t at = (size_t) ((double) i * step + sw);
+        const size_t gateLen = std::max<size_t> (64, (size_t) (step * (0.25 + 0.95 * p.seqGate)));
+        const size_t from = (size_t) (pt.slice[k] - 1) * sl;
+        const int fx = pt.fx[k];
+        const float semis = pt.pitch[k] + (fx == 4 ? -12.f : 0.f);
+        const float gain = (k % 4 == 0 ? 1.f : 0.85f);
+        if (fx == 3)      for (int q = 0; q < 4; ++q) putPiece (out, s, from, sl, at + (size_t) ((double) q * step / 4.0), (size_t) (step / 4.0), semis, false, gain * (0.7f + 0.1f * (float) q), sr);
+        else if (fx == 2) for (int q = 0; q < 2; ++q) putPiece (out, s, from, sl, at + (size_t) ((double) q * step / 2.0), (size_t) (step / 2.0), semis, false, gain, sr);
+        else              putPiece (out, s, from, sl, at, gateLen, semis, fx == 1, gain, sr);
+    }
+    return out;
+}
+
+// repeated piece whose spacing shrinks (rap hype / snare roll). hitLen limits each piece.
+inline Buf seqRepeats (const Buf& s, size_t L, size_t from, size_t pieceLen, double i0, double i1, const Params& p, double sr, bool decay)
+{
+    Buf out; out.resize (L);
+    std::vector<double> pos;
+    double t = 0.0;
+    int guard = 0;
+    for (;;)
+    {
+        const double u = std::min (1.0, t / (double) L);
+        const double iv = i0 * std::pow (i1 / i0, std::pow (u, 0.8 + 1.6 * (1.0 - (double) p.seqAccel)));
+        pos.push_back (t); t += std::max (sr * 0.004, iv);
+        if (t >= (double) L || ++guard > 4000) break;
+    }
+    const double stretch = (double) L / t;                      // make the last repeat end exactly on the grid
+    const int N = (int) pos.size();
+    for (int k = 0; k < N; ++k)
+    {
+        const double a = pos[(size_t) k] * stretch, b = (k + 1 < N ? pos[(size_t) k + 1] * stretch : (double) L);
+        const float u = N > 1 ? (float) k / (float) (N - 1) : 1.f;
+        const float semis = p.pitchRise * std::pow (u, 0.6f + 1.4f * p.pitchCurve);
+        const float g = 0.45f + 0.55f * u;
+        const size_t slot = (size_t) std::max (16.0, (b - a) * (decay ? 0.9 : 0.97));
+        putPiece (out, s, from, std::min (pieceLen, slot * 3), (size_t) a, slot, semis, false, g, sr);
+    }
+    return out;
+}
+
+inline Buf genSeq (const Buf& s, Type t, const Params& p, double sr)
+{
+    const size_t L = (size_t) (std::max (0.05, p.lengthBeats * 60.0 / p.bpm) * sr);
+    const double beat = 60.0 / p.bpm * sr;
+    Buf out;
+    switch (t)
+    {
+        case Type::HypeRepeat:
+        {
+            const size_t piece = std::min (s.size(), (size_t) (beat * 0.5));
+            out = seqRepeats (s, L, 0, piece, beat * 0.5, beat / 8.0, p, sr, false);
+            break;
+        }
+        case Type::Siren:
+        {
+            const size_t Lb = baseLengthFor (L, p.pitchRise, p.pitchCurve);
+            Buf base = tileTo (s, Lb);
+            out = pitchRamp (base, L, p.pitchRise, p.pitchCurve);
+            for (size_t i = 0; i < L; ++i) { const float g = 0.4f + 0.6f * (float) i / (float) L; out.l[i] *= g; out.r[i] *= g; }
+            break;
+        }
+        case Type::RandomChops:
+        {
+            out.resize (L);
+            Rng r (0x2468 + p.seqSeed * 977u);
+            const int nSl = std::clamp (p.seqSlices, 2, 16);
+            const size_t sl = std::max<size_t> (64, s.size() / (size_t) nSl);
+            double tpos = 0.0; int k = 0;
+            while (tpos < (double) L && k < 3000)
+            {
+                const double u = tpos / (double) L;
+                const double iv = beat * 0.5 * std::pow (0.125, std::pow (u, 0.7 + 1.5 * (1.0 - (double) p.seqAccel)));
+                const size_t from = (size_t) (r.uni() * (float) nSl) % (size_t) nSl * sl;
+                const float semis = p.pitchRise * (float) std::pow (u, 0.6 + 1.4 * (double) p.pitchCurve);
+                putPiece (out, s, from, sl, (size_t) tpos, (size_t) (iv * (0.35 + 0.65 * p.seqGate)), semis, r.uni() < 0.18f, 0.5f + 0.5f * (float) u, sr, r.bi() * 0.5f);
+                tpos += iv; ++k;
+            }
+            break;
+        }
+        case Type::Roll:
+        {   // roll that goes 1/4 -> 1/8 -> 1/16 -> 1/32 -> 1/64
+            const size_t piece = std::min (s.size(), (size_t) (sr * 0.3));
+            out = seqRepeats (s, L, 0, piece, beat * 0.5, beat / 16.0, p, sr, true);
+            break;
+        }
+        case Type::TapeStop:
+        {
+            Buf base = tileTo (s, L + 8);
+            out.resize (L);
+            double pos = 0.0;
+            const double k = 0.8 + 2.4 * (double) p.seqAccel;
+            for (size_t i = 0; i < L; ++i)
+            {
+                const double x = (double) i / (double) L, rate = std::pow (1.0 - x, k);
+                out.l[i] = interp (base.l, pos); out.r[i] = interp (base.r, pos);
+                pos += rate;
+                const float g = (float) std::pow (1.0 - x, 0.35);
+                out.l[i] *= g; out.r[i] *= g;
+            }
+            break;
+        }
+        case Type::ChopsTrap:   out = seqChops (s, L, 0, p, sr); break;
+        case Type::Chops4x4:    out = seqChops (s, L, 1, p, sr); break;
+        case Type::ChopsSync:   out = seqChops (s, L, 2, p, sr); break;
+        case Type::VoiceRolls:  out = seqChops (s, L, 3, p, sr); break;
+        case Type::VoiceMelody: out = seqChops (s, L, 4, p, sr); break;
+        case Type::ChopsChaos:  out = seqChops (s, L, 5, p, sr); break;
+        case Type::BeatCuts:
+        {   // the loop plays, and at the end of every 2 bars part of it is cut / chopped
+            out = tileTo (s, L);
+            const double blk = beat * 8.0;
+            Rng r (0x777 + p.seqSeed);
+            for (double b0 = blk; b0 - blk < (double) L; b0 += blk)
+            {
+                const double a0 = std::min ((double) L, b0 - beat * (1.0 + 2.0 * (double) p.seqDens)), a1 = std::min ((double) L, b0);
+                const double st = beat * 0.25;
+                for (double q = a0; q < a1; q += st)
+                {
+                    const bool mute = r.uni() < 0.35f + 0.5f * p.seqDens;
+                    const size_t i0 = (size_t) q, i1 = std::min (L, (size_t) (q + st));
+                    const size_t edge = (size_t) (0.002 * sr);
+                    for (size_t i = i0; i < i1; ++i)
+                    {
+                        float g = mute ? 0.f : 1.f;
+                        if (i - i0 < edge) g *= mute ? 1.f - (float) (i - i0) / (float) edge : (float) (i - i0) / (float) edge;
+                        out.l[i] *= g; out.r[i] *= g;
+                    }
+                }
+            }
+            break;
+        }
+        case Type::BeatStutter:
+        {   // loop, then the last beat(s) repeat a tiny slice of the loop (1/8 then 1/16)
+            out = tileTo (s, L);
+            const double st0 = (double) L - beat * (1.0 + 2.0 * (double) p.seqDens);
+            if (st0 > 0.0)
+            {
+                const size_t from = (size_t) st0 % s.size();
+                double tpos = st0; int k = 0;
+                for (size_t i = (size_t) st0; i < L; ++i) { out.l[i] = 0.f; out.r[i] = 0.f; }
+                while (tpos < (double) L && k < 400)
+                {
+                    const double u = (tpos - st0) / ((double) L - st0);
+                    const double iv = beat * 0.5 * std::pow (0.25, u);
+                    putPiece (out, s, from, (size_t) (beat * 0.5), (size_t) tpos, (size_t) (iv * 0.96), 0.f, false, 0.9f, sr);
+                    tpos += iv; ++k;
+                }
+            }
+            break;
+        }
+        case Type::BeatRoll:
+        {   // loop for most of it; the last part is a roll (1/8, 1/16, 1/32, 1/64) with rising pitch
+            out = tileTo (s, L);
+            const double rollLen = beat * (1.0 + 3.0 * (double) p.seqDens);
+            const size_t r0 = (size_t) std::max (0.0, (double) L - rollLen);
+            Buf tail; tail.resize (L - r0);
+            const size_t piece = std::min (s.size(), (size_t) (sr * 0.25));
+            Buf rolled = seqRepeats (s, tail.size(), r0 % s.size(), piece, beat * 0.5, beat / 16.0, p, sr, true);
+            const size_t edge = (size_t) (0.003 * sr);
+            for (size_t i = r0; i < L; ++i)
+            {
+                const float f = std::min (1.f, (float) (i - r0) / (float) edge);
+                out.l[i] = out.l[i] * (1.f - f) + rolled.l[i - r0];
+                out.r[i] = out.r[i] * (1.f - f) + rolled.r[i - r0];
+            }
+            break;
+        }
+        case Type::ReverseDrop:
+        {   // loop, then the last stretch plays backwards and a tiny silence lets the drop land
+            out = tileTo (s, L);
+            const double revLen = beat * (1.0 + 2.0 * (double) p.seqDens);
+            const size_t r0 = (size_t) std::max (0.0, (double) L - revLen), gap = (size_t) (beat * 0.125);
+            const size_t n = L - r0;
+            Buf seg; seg.resize (n);
+            for (size_t i = 0; i < n; ++i) { seg.l[i] = out.l[r0 + n - 1 - i]; seg.r[i] = out.r[r0 + n - 1 - i]; }
+            for (size_t i = 0; i < n; ++i)
+            {
+                float g = 1.f;
+                if (i < (size_t) (0.004 * sr)) g = (float) i / (0.004f * (float) sr);
+                if (i + gap >= n) g *= 0.f; else if (i + gap + (size_t) (0.01 * sr) >= n) g *= (float) (n - gap - i) / (0.01f * (float) sr);
+                out.l[r0 + i] = seg.l[i] * g; out.r[r0 + i] = seg.r[i] * g;
+            }
+            break;
+        }
+        default: break;
+    }
+    // optional tail reverb for the whole family
+    if (p.reverbLevel > 0.01f)
+    {
+        Buf wet = reverbWet (out, sr, 0.6f + 1.0f * p.size, 0.5f + 1.8f * p.size, p.tone, p.width);
+        wet.l.resize (out.size()); wet.r.resize (out.size());
+        const float po = peakOf (out), pw = peakOf (wet);
+        if (pw > 1e-6f) addInto (out, wet, 0, p.reverbLevel * 0.8f * po / pw);
+    }
+    return out;
+}
+} // namespace detail
+
 inline Buf renderRiser (const Buf& s, const Params& p, double sr)
 {
+    if (isSeqType (p.type)) return detail::genSeq (s, p.type, p, sr);
     const size_t len = (size_t) (std::max (0.05, p.lengthBeats * 60.0 / p.bpm) * sr);
     const size_t Lb = detail::baseLengthFor (len, p.pitchRise, p.pitchCurve);
     Buf base;

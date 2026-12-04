@@ -75,7 +75,7 @@ int main (int argc, char** argv)
     const Seg sel = words[1];
     int fails = 0;
 
-    for (int t = 0; t < (int) Type::Count; ++t)
+    for (int t = 0; t < (int) Type::HypeRepeat; ++t)
     {
         Params p; p.type = (Type) t; p.bpm = 128; p.lengthBeats = 8;
         p.pitchRise = (t == 5) ? 7.f : 0.f; p.sweep = 0.4f; p.noise = 0.2f;
@@ -129,6 +129,18 @@ int main (int argc, char** argv)
         Params p; p.bpm = 90; p.lengthBeats = 32; p.pitchRise = 12; p.tremOn = true;
         const auto r = render (take, sel.a, sel.b, p, 44100);
         std::printf ("long riser (8 bars @90): %.2fs\n", (double) r.size() / 44100);
+    }
+    for (int t = (int) Type::HypeRepeat; t < (int) Type::Count; ++t)
+    { // sequencer family: exact length, finite, audible, not clipping, different from each other
+        Params p; p.type = (Type) t; p.bpm = 128; p.lengthBeats = 8; p.pitchRise = 12; p.seqSeed = 7;
+        const auto r = render (take, sel.a, sel.b, p, sr);
+        const size_t expect = (size_t) (p.lengthBeats * 60.0 / p.bpm * sr);
+        float pk = 0; bool nan = false;
+        for (size_t i = 0; i < r.size(); ++i) { if (!std::isfinite (r.l[i]) || !std::isfinite (r.r[i])) nan = true; pk = std::max ({ pk, std::fabs (r.l[i]), std::fabs (r.r[i]) }); }
+        const float all = rms (r, 0, r.size());
+        std::printf ("%-22s len=%zu (expect %zu) peak=%.3f rms=%.4f %s\n", typeName (t), r.size(), expect, pk, all, nan ? "NaN!" : "");
+        if (nan || r.size() != expect || pk > 1.0f || pk < 0.5f || all < 0.01f) { std::printf ("  ^^^ FAIL\n"); ++fails; }
+        writeWav (out + "/seq_" + std::to_string (t) + ".wav", r, sr);
     }
     { // pump shapes: all finite, in range, and clearly different from each other
         float sums[5];

@@ -52,3 +52,9 @@ VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabr
 - Arreglado: el dibujo de la forma no se actualizaba (ahora se repinta siempre).
 - Botones **?** en cada bloque explicando para qué sirve; selector de LARGO con números legibles.
 - Las tres barras de onda ahora van alineadas en el tiempo.
+
+## Novedades v0.6
+- **Textos corregidos**: las tildes y la ñ se veían raras (como en ruso) por cómo se escribían en el código. Ahora todo está en UTF-8.
+- Los **?** abren un panel grande dentro del plugin, con letra grande y colores de la marca (clic en cualquier parte lo cierra).
+- **Secuenciador** (15 tipos nuevos, se eligen en el selector de tipo, que ahora tiene secciones): Hype repetido, Sirena, Trocitos al azar, Roll acelerado, Tape Stop, Chops Trap / 4x4 / Sincopados / Rolls / Melodía / Caóticos, y los de beat (Cortes, Stutter, Roll de caja, Reverso + Drop). Perillas propias: Densidad, Trozos, Puerta, Swing, Acelera, Semilla.
+- Presets nuevos: categorías **SECUENCIA** (14), **BEAT** (6) y **COMPLEJOS** (12 risers por capas).

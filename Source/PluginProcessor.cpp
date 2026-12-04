@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "Utf8.h"
 #include "PluginEditor.h"
 #include "Presets.h"
 
@@ -40,9 +41,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
 
     layout.add (std::make_unique<Choice> (pid (ids::mode), "Mode", juce::StringArray { "Riser", "Stutters" }, 0));
     layout.add (std::make_unique<Choice> (pid (ids::type), "Riser Type",
-                                          juce::StringArray { "Clean Reverse", "Shimmer Wash", "Stutter Build", "Granular Swell", "Gated Pulse", "Tape Rise" }, 0));
+                                          [] { juce::StringArray a; for (int i = 0; i < (int) irk::Type::Count; ++i) a.add (irk::typeName (i)); return a; }(), 0));
     layout.add (std::make_unique<Choice> (pid (ids::length), "Length",
-                                          juce::StringArray { "1 tiempo", "2 tiempos", "3 tiempos", "1 compás", "1.5 compases", "2 compases", "3 compases", "4 compases", "6 compases", "8 compases" }, 3));
+                                          SA ({ "1 tiempo", "2 tiempos", "3 tiempos", U8 ("1 compás"), "1.5 compases", "2 compases", "3 compases", "4 compases", "6 compases", "8 compases" }), 3));
     pct (ids::size, "Size", 0.7f);
     pct (ids::tone, "Tone", 0.6f);
     pct (ids::width, "Width", 1.f, 2.f);
@@ -60,7 +61,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     layout.add (std::make_unique<Choice> (pid (ids::tremRate), "Tremolo Rate", rates, 3));
     pct (ids::tremDepth, "Tremolo Depth", 0.5f);
     pct (ids::tremAccel, "Tremolo Accel", 0.f);
-    layout.add (std::make_unique<Choice> (pid (ids::tremWave), "Pump Shape", juce::StringArray { "Onda", "Triángulo", "Cuadrada", "Pulso", "Sidechain" }, 0));
+    layout.add (std::make_unique<Choice> (pid (ids::tremWave), "Pump Shape", SA ({ "Onda", U8 ("Triángulo"), "Cuadrada", "Pulso", "Sidechain" }), 0));
     pct (ids::tremShape, "Pump Hardness", 0.35f);
 
     layout.add (std::make_unique<Bool> (pid (ids::phaserOn), "Phaser On", false));
@@ -81,6 +82,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     layout.add (std::make_unique<Bool> (pid (ids::reverse), "Reverse", false));
     layout.add (std::make_unique<Bool> (pid (ids::accel), "Accelerate (x2)", false));
     pct (ids::revLevel, "Reverb Level", 0.3f);
+    pct (ids::seqDens, "Seq Density", 0.55f);
+    layout.add (std::make_unique<Int> (pid (ids::seqSlices), "Seq Slices", 2, 16, 8));
+    pct (ids::seqGate, "Seq Gate", 0.7f);
+    pct (ids::seqSwing, "Seq Swing", 0.f);
+    pct (ids::seqAccel, "Seq Accel", 0.5f);
+    layout.add (std::make_unique<Int> (pid (ids::seqSeed), "Seq Seed", 1, 99, 5));
 
     layout.add (std::make_unique<Bool> (pid (ids::bpmAuto), "BPM Auto (Host)", true));
     layout.add (std::make_unique<Float> (pid (ids::bpm), "BPM", R (30.f, 300.f, 0.01f), 120.f));
@@ -224,7 +231,7 @@ irk::Pump IrkRiserAudioProcessor::livePump() const
 {
     irk::Params p;
     p.mode = getf (ids::mode) > 0.5f ? irk::Mode::Stutter : irk::Mode::Riser;
-    p.type = (irk::Type) juce::jlimit (0, 5, (int) getf (ids::type));
+    p.type = (irk::Type) juce::jlimit (0, (int) irk::Type::Count - 1, (int) getf (ids::type));
     p.bpm = std::max (20.0, effBpm.load());
     p.tremOn = getf (ids::tremOn) > 0.5f;
     p.tremRateBeats = rateBeatsTable[juce::jlimit (0, 6, (int) getf (ids::tremRate))];
@@ -379,7 +386,7 @@ irk::Params IrkRiserAudioProcessor::buildParams() const
 {
     irk::Params p;
     p.mode = getf (ids::mode) > 0.5f ? irk::Mode::Stutter : irk::Mode::Riser;
-    p.type = (irk::Type) juce::jlimit (0, 5, (int) getf (ids::type));
+    p.type = (irk::Type) juce::jlimit (0, (int) irk::Type::Count - 1, (int) getf (ids::type));
     p.bpm = std::max (20.0, effBpm.load());
     p.lengthBeats = lengthBeatsTable[juce::jlimit (0, 9, (int) getf (ids::length))];
     p.size = getf (ids::size); p.tone = getf (ids::tone); p.width = getf (ids::width); p.build = getf (ids::build);
@@ -394,6 +401,8 @@ irk::Params IrkRiserAudioProcessor::buildParams() const
     p.phaserOn = getf (ids::phaserOn) > 0.5f; p.phaserMix = getf (ids::phaserMix);
     p.chorusOn = getf (ids::chorusOn) > 0.5f; p.chorusMix = getf (ids::chorusMix);
     p.lowCutHz = getf (ids::lowCut); p.levelDb = getf (ids::level);
+    p.seqDens = getf (ids::seqDens); p.seqSlices = (int) getf (ids::seqSlices); p.seqGate = getf (ids::seqGate);
+    p.seqSwing = getf (ids::seqSwing); p.seqAccel = getf (ids::seqAccel); p.seqSeed = (uint32_t) getf (ids::seqSeed);
     p.repeats = (int) getf (ids::repeats);
     p.rateBeats = rateBeatsTable[juce::jlimit (0, 6, (int) getf (ids::rate))];
     p.fadeIn = getf (ids::fadeIn); p.pan = getf (ids::pan);
@@ -714,7 +723,14 @@ void IrkRiserAudioProcessor::randomize()
     }
     else
     {
-        const int t = r.nextInt (6);
+        const bool seqPick = chance (0.35f);
+        const int t = seqPick ? 6 + r.nextInt ((int) irk::Type::Count - 6) : r.nextInt (6);
+        if (seqPick)
+        {
+            setV ("seqDens", rnd (0.3f, 0.9f)); setV ("seqSlices", (float) (4 + r.nextInt (9))); setV ("seqGate", rnd (0.4f, 0.95f));
+            setV ("seqSwing", chance (0.4f) ? rnd (0.1f, 0.5f) : 0.f); setV ("seqAccel", rnd (0.25f, 0.9f)); setV ("seqSeed", (float) (1 + r.nextInt (99)));
+            setV ("pitch", chance (0.5f) ? rnd (3.f, 19.f) : 0.f);
+        }
         setV ("type", (float) t); setV ("length", (float) (3 + r.nextInt (7)));
         setV ("build", rnd (0.2f, 0.95f));
         if (chance (0.4f)) { setV ("pitch", rnd (3.f, 19.f)); setV ("curve", rnd (0.2f, 0.9f)); }
