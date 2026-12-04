@@ -70,3 +70,11 @@ VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabr
 - 9 presets nuevos suaves (categoria SUAVES).
 - Los "?" abren una burbuja pequena junto al signo en vez de cubrir todo el plugin.
 
+
+## Novedades v0.8
+- Textos de perillas en blanco con brillo, mas grandes; textos auxiliares mas claros.
+- ARRASTRAR AL DAW con aura pulsante, brillo que cruza y chispas.
+- ACELERAR tambien en RISER normal: tu palabra se repite cada vez mas rapido antes de entrar al riser.
+- Rotulos: "PRESETS COMPLETOS" arriba y "TIPO DE RISER" junto al selector de tipo; elegir un tipo reinicia las perillas.
+- Selector SOLO RISER / RISER + PALABRA / TODA LA TOMA mas grande.
+- El tamano de la ventana se guarda solo cuando lo cambias a mano y se conserva al cerrar/abrir.

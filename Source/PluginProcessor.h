@@ -64,6 +64,7 @@ public:
     void startPreview();
     void stopPreview() { previewing = false; }
     void togglePlay();
+    void selectType (int t);                         // choosing a riser type starts from a clean sound
     void resetSelection();                           // back to the word the plugin picked by itself
     void onModeChanged (bool stutter);               // riser <-> stutter: jump to a preset of that mode
     int editorW = 0;                                 // remembered window width (so reopening keeps the size)

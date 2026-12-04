@@ -134,14 +134,14 @@ Knob::Knob (juce::AudioProcessorValueTreeState& apvts, const juce::String& id, c
 
     name.setText (title, juce::dontSendNotification);
     name.setJustificationType (juce::Justification::centred);
-    name.setFont (font (10.f, true));
-    name.setColour (juce::Label::textColourId, dim);
+    name.setFont (font (12.f, true));
+    name.setColour (juce::Label::textColourId, juce::Colours::white);
     name.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (name);
 
     value.setJustificationType (juce::Justification::centred);
-    value.setFont (font (10.5f, true));
-    value.setColour (juce::Label::textColourId, text);
+    value.setFont (font (11.5f, true));
+    value.setColour (juce::Label::textColourId, juce::Colours::white);
     value.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (value);
 
@@ -152,10 +152,22 @@ Knob::Knob (juce::AudioProcessorValueTreeState& apvts, const juce::String& id, c
 
 void Knob::setTicks (int n) { slider.getProperties().set ("ticks", n); }
 
+void Knob::paint (juce::Graphics& g)
+{
+    // soft neon glow behind the title so it reads from far away
+    g.setFont (font (12.f, true));
+    const auto b = getLocalBounds().removeFromTop (17);
+    for (int i = 2; i >= 1; --i)
+    {
+        g.setColour (cyan.withAlpha (0.16f / (float) i));
+        g.drawText (name.getText(), b.expanded (i, i), juce::Justification::centred);
+    }
+}
+
 void Knob::resized()
 {
     auto r = getLocalBounds();
-    name.setBounds (r.removeFromTop (14));
+    name.setBounds (r.removeFromTop (17));
     value.setBounds (r.removeFromBottom (16));
     slider.setBounds (r);
 }
@@ -182,8 +194,8 @@ void Segmented::paint (juce::Graphics& g)
             g.setGradientFill (juce::ColourGradient (brand.brighter (0.35f), 0.f, seg.getY(), brand.darker (0.2f), 0.f, seg.getBottom(), false));
             g.fillRoundedRectangle (seg, 7.f);
         }
-        g.setColour (i == index ? juce::Colours::white : dim);
-        g.setFont (font (10.5f, true));
+        g.setColour (i == index ? juce::Colours::white : juce::Colour (0xffdbe5ff));
+        g.setFont (font (fontSize, true));
         g.drawText (labels[i], seg.toNearestInt(), juce::Justification::centred);
     }
 }
@@ -206,7 +218,9 @@ ArrowSelector::ArrowSelector (juce::AudioProcessorValueTreeState& apvts, const j
 void ArrowSelector::setIndex (int i)
 {
     const int n = choices.size();
-    att->setValueAsCompleteGesture ((float) ((i % n + n) % n));
+    const int w = (i % n + n) % n;
+    if (onPick) { onPick (w); return; }
+    att->setValueAsCompleteGesture ((float) w);
 }
 
 void ArrowSelector::paint (juce::Graphics& g)
@@ -381,6 +395,9 @@ void HeaderBar::paint (juce::Graphics& g)
         g.setColour (cyan.withAlpha (0.9f)); g.setFont (font (8.5f, true));
         g.drawText ("RISERS  Y  STUTTERS  DE  VOZ", tr.getX() + 2, 52, 190, 12, juce::Justification::centredLeft);
     }
+    g.setFont (font (11.f, true));
+    g.setColour (cyan.withAlpha (0.25f)); g.drawText ("PRESETS COMPLETOS  (cambian todo el sonido)", 560, 1, 320, 15, juce::Justification::centredRight);
+    g.setColour (juce::Colours::white);   g.drawText ("PRESETS COMPLETOS  (cambian todo el sonido)", 560, 1, 320, 14, juce::Justification::centredRight);
 }
 
 // ================================================================================================
@@ -666,7 +683,7 @@ void WaveView::paint (juce::Graphics& g)
     g.setFont (font (9.5f, true)); g.setColour (dim);
     g.drawText ("TOMA  -  CLIC EN UNA PALABRA O ARRASTRA UN TROZO  (SHIFT / CTRL + CLIC = VARIAS)", 18, 9, 560, 14, juce::Justification::centredLeft);
     g.drawText (U8 ("EJEMPLO  -  TU TOMA COMPLETA CON EL RISER  (CLIC = ESCUCHAR DESDE AHÍ, ESPACIO = PLAY / PAUSA)"), 18, 95, 700, 14, juce::Justification::centredLeft);
-    g.drawText (U8 ("SOLO EL RISER  -  ASÍ SE VE LO QUE ESTÁS AJUSTANDO (SE MUEVE EN VIVO CON EL PUMP)"), 18, 181, 560, 14, juce::Justification::centredLeft);
+    g.drawText (U8 ("SOLO EL RISER  -  SE MUEVE EN VIVO CON EL PUMP"), 18, 181, 440, 14, juce::Justification::centredLeft);
 
     const auto tl = takeLane(), ol = outLane(), rl = riserLane();
     g.setColour (juce::Colour (0xff03051c)); g.fillRoundedRectangle (tl, 9.f); g.fillRoundedRectangle (ol, 9.f); g.fillRoundedRectangle (rl, 9.f);
@@ -1094,29 +1111,68 @@ void ShapeView::mouseDoubleClick (const juce::MouseEvent&)
 // ================================================================================================
 void DragButton::paint (juce::Graphics& g)
 {
-    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    auto r = getLocalBounds().toFloat().reduced (4.f);
     const bool ok = proc.hasOutput();
+    const double t = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    const float pulse = 0.5f + 0.5f * (float) std::sin (t * 3.0);
     const auto c = ok ? (hover ? cyan : accent) : stroke;
     if (ok)
-    {
-        g.setColour (c.withAlpha (hover ? 0.38f : 0.22f)); g.fillRoundedRectangle (r.expanded (2.f), 12.f);
-        g.setGradientFill (juce::ColourGradient (brand.withAlpha (0.55f), r.getX(), 0.f, juce::Colour (0xff070b30), r.getRight(), 0.f, false));
+    {   // pulsing aura
+        for (int i = 4; i >= 1; --i)
+        {
+            g.setColour (cyan.withAlpha ((0.10f + 0.16f * pulse + (hover ? 0.12f : 0.f)) / (float) i));
+            g.fillRoundedRectangle (r.expanded ((float) i * 1.0f), 12.f);
+        }
+        g.setGradientFill (juce::ColourGradient (brand.brighter (0.15f), r.getX(), 0.f, juce::Colour (0xff0a1260), r.getRight(), 0.f, false));
     }
     else g.setColour (juce::Colour (0xff070b30));
     g.fillRoundedRectangle (r, 10.f);
-    g.setColour (c.withAlpha (ok ? 0.95f : 0.5f)); g.drawRoundedRectangle (r, 10.f, 1.6f);
+
+    if (ok)
+    {
+        juce::Path clip; clip.addRoundedRectangle (r, 10.f);
+        g.saveState();
+        g.reduceClipRegion (juce::Rectangle<int> ((int) r.getX(), (int) r.getY(), (int) r.getWidth(), (int) r.getHeight()));
+        g.addTransform (juce::AffineTransform());
+        // shine sweeping across
+        const float sx = r.getX() - 60.f + (float) std::fmod (t * 0.45, 1.0) * (r.getWidth() + 120.f);
+        juce::ColourGradient sh (cyan.withAlpha (0.f), sx - 60.f, 0.f, cyan.withAlpha (0.f), sx + 60.f, 0.f, false);
+        sh.addColour (0.5, juce::Colours::white.withAlpha (0.28f));
+        g.setGradientFill (sh); g.fillRect (r);
+        // sparks rising
+        for (int k = 0; k < 18; ++k)
+        {
+            const float ph = (float) std::fmod (t * (0.25 + 0.05 * (k % 4)) + k * 0.137, 1.0);
+            const float x = r.getX() + (float) std::fmod (k * 53.7 + 11.0, (double) r.getWidth());
+            const float y = r.getBottom() - ph * r.getHeight();
+            const float a = std::sin (ph * juce::MathConstants<float>::pi) * 0.85f;
+            const float sz = 1.5f + (float) (k % 3);
+            g.setColour (juce::Colours::white.withAlpha (a));
+            g.fillEllipse (x - sz * 0.5f, y - sz * 0.5f, sz, sz);
+        }
+        g.restoreState();
+    }
+    g.setColour (c.withAlpha (ok ? 0.75f + 0.25f * pulse : 0.5f)); g.drawRoundedRectangle (r, 10.f, ok ? 2.2f : 1.6f);
 
     // grip dots
-    g.setColour (ok ? juce::Colours::white.withAlpha (0.85f) : dim);
+    g.setColour (ok ? juce::Colours::white.withAlpha (0.9f) : dim);
     for (int cx = 0; cx < 2; ++cx) for (int cy = 0; cy < 3; ++cy)
-        g.fillEllipse (r.getX() + 16.f + (float) cx * 8.f, r.getCentreY() - 10.f + (float) cy * 8.f, 4.f, 4.f);
+        g.fillEllipse (r.getX() + 14.f + (float) cx * 8.f, r.getCentreY() - 10.f + (float) cy * 8.f, 4.f, 4.f);
 
-    g.setColour (ok ? juce::Colours::white : dim); g.setFont (font (15.f, true));
-    g.drawText ("ARRASTRAR AL DAW", (int) r.getX() + 42, (int) r.getY() + 3, 230, (int) r.getHeight() - 6, juce::Justification::centredLeft);
-    g.setColour (ok ? cyan : dim); g.setFont (font (10.5f, true));
-    g.drawText (ok ? U8 ("agarra esto con el mouse y suéltalo en tu lista de reproducción (solo el riser, tu voz ya está en la pista)  -  doble clic = guardar WAV")
+    const juce::Rectangle<int> tr ((int) r.getX() + 40, (int) r.getY() + 2, 232, (int) r.getHeight() - 4);
+    g.setFont (font (18.f, true));
+    if (ok)
+        for (int i = 2; i >= 1; --i)
+        {
+            g.setColour (cyan.withAlpha ((0.15f + 0.25f * pulse) / (float) i));
+            g.drawText ("ARRASTRAR AL DAW", tr.expanded (i), juce::Justification::centredLeft);
+        }
+    g.setColour (ok ? juce::Colours::white : dim);
+    g.drawText ("ARRASTRAR AL DAW", tr, juce::Justification::centredLeft);
+    g.setColour (ok ? juce::Colour (0xffbff0ff) : dim); g.setFont (font (10.5f, true));
+    g.drawText (ok ? U8 ("agarra esto y suéltalo en tu lista de reproducción (solo el riser)  -  doble clic = guardar WAV")
                    : "primero graba o suelta una toma para generar el riser",
-                (int) r.getX() + 236, (int) r.getY() + 2, (int) r.getWidth() - 246, (int) r.getHeight() - 4, juce::Justification::centredRight);
+                (int) r.getX() + 262, (int) r.getY() + 2, (int) r.getWidth() - 272, (int) r.getHeight() - 4, juce::Justification::centredRight);
 }
 
 void DragButton::mouseDrag (const juce::MouseEvent& e)
@@ -1327,7 +1383,7 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     setupToggle (chorusBtn, ids::chorusOn, aChorus, "CHORUS: engrosa y ensancha el riser.");
     setupToggle (echoBtn, ids::echoOn, aEcho, "ECHO: eco ping-pong en 1/8 con puntillo, sincronizado al tempo.");
     setupToggle (reverseBtn, ids::reverse, aReverse, U8 ("REVERSA: toca cada repetición al revés."));
-    setupToggle (accelBtn, ids::accel, aAccel, U8 ("ACELERAR x2: cada repetición llega más rápido que la anterior."));
+    setupToggle (accelBtn, ids::accel, aAccel, U8 ("ACELERAR: en STUTTERS cada repetición llega más rápido que la anterior. En RISER tu palabra se repite cada vez más rápido antes de entrar al riser."));
     tremBtn.setButtonText ("ACTIVO");
 
     for (auto* c : std::initializer_list<juce::Component*> { &header, &wave, &live, &bpmBox, &presetSel, &dice, &modeSel, &monitorSel, &listenSeg, &typeSel, &dragBtn,
@@ -1345,7 +1401,7 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     setHelp (listenSeg, U8 ("QUÉ ESCUCHAS: SOLO RISER = únicamente el riser. RISER + PALABRA = el riser y justo después solo la palabra elegida (el resto de la toma queda en silencio, así no se cuela). TODA LA TOMA = el riser y tu toma completa. Al arrastrar al DAW siempre sale solo el riser."));
     setHelp (kLength.get() ? *kLength : *kSize, U8 ("LARGO: cuánto dura el riser. Izquierda = más corto. Es el mismo valor que los botones LARGO."));
     setHelp (modeSel, "MODO: RISER arma un crecimiento largo desde tu palabra. STUTTERS repite un trocito.");
-    setHelp (typeSel, "TIPO DE RISER: el motor de sonido. Reverse Verb, Shimmer, Stutter Build, Granular, Gated Pulse o Tape Rise.");
+    setHelp (typeSel, U8 ("TIPO DE RISER: el motor de sonido (distinto de los PRESETS de arriba). Al cambiar de tipo las perillas vuelven a empezar limpias."));
     setHelp (presetSel, "PRESET: usa < > o la rueda del mouse para pasar de uno a otro. Clic en el nombre para ver la lista.");
     setHelp (dice, U8 ("AZAR: crea un sonido nuevo al azar. ¡Púlsalo hasta que te guste!"));
     setHelp (bpmBox, "BPM: tempo con el que se calcula el largo del riser. Arrastra arriba/abajo para cambiarlo, doble clic = seguir al DAW.");
@@ -1387,10 +1443,21 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
             sc = std::min ({ 0.8f, 0.88f * (float) d->userArea.getHeight() / (float) H, 0.95f * (float) d->userArea.getWidth() / (float) W });
         sc = std::max (0.45f, sc);
         int w0 = juce::roundToInt ((float) W * sc);
-        if (proc.editorW > 0) w0 = juce::jlimit (380, 1500, proc.editorW);     // reopen at the size the user chose
+        auto sizeFile = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("IRK.STUDIOS").getChildFile ("riser_size.txt");
+        int saved = proc.editorW;
+        if (saved <= 0 && sizeFile.existsAsFile()) saved = sizeFile.loadFileAsString().getIntValue();
+        if (saved > 0)                                                          // reopen at the size the user chose
+        {
+            w0 = juce::jlimit (380, 1500, saved);
+            if (auto* d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+                w0 = std::min ({ w0, (int) (0.95f * (float) d->userArea.getWidth()), (int) (0.95f * (float) d->userArea.getHeight() * (float) W / (float) H) });
+            w0 = std::max (380, w0);
+        }
         setSize (w0, juce::roundToInt ((float) w0 * (float) H / (float) W));
     }
 
+    listenSeg.fontSize = 13.f;
+    typeSel.onPick = [this] (int i) { proc.selectType (i); };
     typeSel.groups = { { 0, U8 ("RISERS") }, { 6, U8 ("REPETICIONES Y BUILDS (secuenciador)") }, { 10, U8 ("FRENO DE CINTA") },
                        { 11, U8 ("CHOPS Y PATRONES (secuenciador)") }, { 17, U8 ("BEAT - edita un beat que grabaste") } };
     lastStutter = ! stutterMode(); lastSeq = ! seqType();   // force first layout
@@ -1465,12 +1532,21 @@ void IrkRiserAudioProcessorEditor::applyMode()
         c->setVisible (! st);
     kBuild->setVisible (! st && ! sq);
     kRevLevel->setVisible (st || sq);
-    for (auto* c : std::initializer_list<juce::Component*> { kRepeats.get(), kFade.get(), kPan.get(), kDriveS.get(), &rateBox, &reverseBtn, &accelBtn })
+    for (auto* c : std::initializer_list<juce::Component*> { kRepeats.get(), kFade.get(), kPan.get(), kDriveS.get(), &rateBox, &reverseBtn })
         c->setVisible (st);
+    accelBtn.setVisible (st || ! sq);
     dots[2]->setVisible (! sq);
     dots[5]->setVisible (sq);
     layoutControls();
     repaint();
+}
+
+void IrkRiserAudioProcessorEditor::commitSize()
+{
+    proc.editorW = sizeDirtyW;
+    auto f = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("IRK.STUDIOS").getChildFile ("riser_size.txt");
+    f.getParentDirectory().createDirectory();
+    f.replaceWithText (juce::String (sizeDirtyW));
 }
 
 void IrkRiserAudioProcessorEditor::layoutControls()
@@ -1483,11 +1559,12 @@ void IrkRiserAudioProcessorEditor::layoutControls()
     modeSel.setBounds (300, 25, 150, 28);
     bpmBox.setBounds (462, 17, 62, 44);
     hostBtn.setBounds (530, 28, 60, 22);
-    presetSel.setBounds (596, 14, 226, 50);
-    dice.setBounds (830, 17, 46, 44);
+    presetSel.setBounds (596, 20, 226, 50);
+    dice.setBounds (830, 23, 46, 44);
 
     wave.setBounds (24, 86, 852, 300);
     typeSel.setBounds (24 + 852 - 252, 86 + 176, 240, 22);
+    if (! lastStutter) captions.push_back ({ "TIPO DE RISER  (motor)", 24 + 852 - 252 - 150, 86 + 181, 148 });
     live.setBounds (24, 392, 852, 44);
 
     // transport
@@ -1496,10 +1573,10 @@ void IrkRiserAudioProcessorEditor::layoutControls()
     previewBtn.setBounds (160, ty, 120, 38);
     clearBtn.setBounds (286, ty, 64, 38);
     loopBtn.setBounds (358, ty + 8, 88, 22);
-    listenSeg.setBounds (456, ty + 4, 370, 30);
+    listenSeg.setBounds (452, ty + 1, 376, 36);
     helpBtn.setBounds (836, ty, 40, 38);
-    dragBtn.setBounds (24, ty + 44, 580, 40);
-    monitorSel.setBounds (616, ty + 49, 260, 30);
+    dragBtn.setBounds (24, ty + 43, 580, 46);
+    monitorSel.setBounds (616, ty + 51, 260, 30);
     helpOverlay.setBounds (24, 86, 852, 940);
 
     // hero row: pump + sound
@@ -1542,7 +1619,8 @@ void IrkRiserAudioProcessorEditor::layoutControls()
     captions.push_back ({ st ? "VELOCIDAD" : "", 38, ry + 34, 110 });
     rateBox.setBounds (38, ry + 50, 110, 26);
     reverseBtn.setBounds (38, ry + 84, 110, 22);
-    accelBtn.setBounds (38, ry + 108, 110, 22);
+    if (st) accelBtn.setBounds (38, ry + 108, 110, 22);
+    else    accelBtn.setBounds (748, ry + 62, 118, 26);
     kRepeats->setBounds (170, ry + 30, 100, 94); kFade->setBounds (270, ry + 30, 100, 94);
     kPan->setBounds (370, ry + 30, 100, 94);     kDriveS->setBounds (470, ry + 30, 100, 94);
 
@@ -1561,7 +1639,7 @@ void IrkRiserAudioProcessorEditor::layoutControls()
 void IrkRiserAudioProcessorEditor::resized()
 {
     scale = (float) getWidth() / (float) W;
-    if (getWidth() > 0) proc.editorW = getWidth();
+    if (getWidth() > 0 && isShowing() && getPeer() != nullptr) { sizeDirtyAt = juce::Time::getMillisecondCounter() | 1u; sizeDirtyW = getWidth(); }
     content.setTransform (juce::AffineTransform::scale (scale));
     content.setBounds (0, 0, W, H);
 }
@@ -1585,8 +1663,12 @@ void IrkRiserAudioProcessorEditor::paint (juce::Graphics& g)
         g.setColour (brand.brighter (0.4f));
         g.fillRoundedRectangle ((float) c.r.getX() + 14.f, (float) c.r.getY() + 25.f, 26.f, 2.5f, 1.f);
     }
-    g.setColour (dim); g.setFont (font (9.5f, true));
-    for (auto& c : captions) g.drawText (c.text, c.x, c.y, c.w, 12, juce::Justification::centredLeft);
+    g.setFont (font (11.f, true));
+    for (auto& c : captions)
+    {
+        g.setColour (cyan.withAlpha (0.15f)); g.drawText (c.text, c.x, c.y - 1, c.w, 15, juce::Justification::centredLeft);
+        g.setColour (juce::Colours::white); g.drawText (c.text, c.x, c.y - 1, c.w, 14, juce::Justification::centredLeft);
+    }
 
     if (! lastStutter)
     {   // riser length in seconds, next to the LARGO selector
@@ -1604,7 +1686,7 @@ void IrkRiserAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFont (font (10.5f, true));
     g.drawFittedText (helpText, (int) hb.getX() + 22, (int) hb.getY(), 700, 30, juce::Justification::centredLeft, 2);
     g.setColour (dim); g.setFont (font (9.f, true));
-    g.drawText ("IRK RISER v0.6", (int) hb.getRight() - 120, (int) hb.getY(), 110, 30, juce::Justification::centredRight);
+    g.drawText ("IRK RISER v0.8", (int) hb.getRight() - 120, (int) hb.getY(), 110, 30, juce::Justification::centredRight);
 }
 
 void IrkRiserAudioProcessorEditor::timerCallback()
@@ -1627,6 +1709,7 @@ void IrkRiserAudioProcessorEditor::timerCallback()
     previewBtn.setEnabled (proc.hasOutput());
     shapeView.repaint();
     dragBtn.repaint();
+    if (sizeDirtyAt != 0 && juce::Time::getMillisecondCounter() - sizeDirtyAt > 700 && isShowing()) { commitSize(); sizeDirtyAt = 0; }
     bpmBox.repaint();
     presetSel.repaint();
 }

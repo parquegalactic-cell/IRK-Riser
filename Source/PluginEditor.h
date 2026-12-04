@@ -13,7 +13,7 @@ const juce::Colour stroke   (0xff2b3a9e);
 const juce::Colour accent   (0xff3a5bff);
 const juce::Colour cyan     (0xff35d8ff);
 const juce::Colour text     (0xffd6e0ff);
-const juce::Colour dim      (0xff7a8ad0);
+const juce::Colour dim      (0xffaebcf5);
 const juce::Colour hot      (0xffff4d6a);
 
 inline juce::Font font (float h, bool bold = false)
@@ -44,6 +44,7 @@ public:
     Knob (juce::AudioProcessorValueTreeState& apvts, const juce::String& id, const juce::String& title,
           std::function<juce::String (double)> fmt, const juce::String& help);
     void resized() override;
+    void paint (juce::Graphics&) override;
     void setTicks (int n);                         // dots around the knob (useful stops)
     std::function<void()> onTouch;                 // called when the user starts dragging
 private:
@@ -59,6 +60,7 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     std::function<void()> onTouch;
+    float fontSize = 10.5f;
 private:
     juce::StringArray labels;
     int index = 0;
@@ -74,6 +76,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     std::vector<std::pair<int, juce::String>> groups;   // optional section headers for the popup list
+    std::function<void (int)> onPick;                   // if set, replaces writing the parameter directly
 private:
     juce::StringArray choices;
     int index = 0;
@@ -236,6 +239,10 @@ private:
     IrkRiserAudioProcessor& proc;
     bool hover = false, dragging = false;
     std::unique_ptr<juce::FileChooser> chooser;
+public:
+    void tick() { phase += 0.035f; repaint(); }
+private:
+    float phase = 0.f;
 };
 
 // ---- full-screen cheat sheet (the "?" button)
@@ -293,7 +300,7 @@ private:
     HelpOverlay helpOverlay;
     juce::TextButton captureBtn { "GRABAR" }, previewBtn { "ESCUCHAR" }, clearBtn { "BORRAR" }, helpBtn { "?" };
     juce::ToggleButton loopBtn { "REPETIR" }, hostBtn { "DAW" }, tremBtn { "ON" },
-        phaserBtn { "PHASER" }, chorusBtn { "CHORUS" }, echoBtn { "ECHO" }, reverseBtn { "REVERSE" }, accelBtn { "ACCEL x2" };
+        phaserBtn { "PHASER" }, chorusBtn { "CHORUS" }, echoBtn { "ECHO" }, reverseBtn { "REVERSE" }, accelBtn { "ACELERAR" };
     juce::ComboBox rateBox;
     std::vector<std::unique_ptr<HelpDot>> dots;
     juce::Point<int> secsPos;
@@ -312,6 +319,8 @@ private:
     uint32_t lastVersion = 0xffffffff;
     bool lastStutter = false, lastSeq = false, firstLayout = true;
     float scale = 1.f;
+    juce::uint32 sizeDirtyAt = 0; int sizeDirtyW = 0;     // window size is saved only after it stays put (closing shrinks it)
+    void commitSize();
     juce::String helpText;
     static constexpr int W = 900, H = 1054, helpY = 1012;
 

@@ -1006,9 +1006,41 @@ inline Buf genSeq (const Buf& s, Type t, const Params& p, double sr)
 }
 } // namespace detail
 
-inline Buf renderRiser (const Buf& s, const Params& p, double sr)
+namespace detail
 {
-    if (isSeqType (p.type)) return detail::genSeq (s, p.type, p, sr);
+// "ACELERAR" for risers: the chosen word is repeated faster and faster before it goes into the riser engine
+inline Buf accelSource (const Buf& s, const Params& p, double sr)
+{
+    (void) p;
+    double iv = std::clamp ((double) s.size() * 0.9, 0.12 * sr, 0.7 * sr);
+    const double minIv = 0.035 * sr;
+    std::vector<double> starts;
+    double t = 0.0; int atMin = 0;
+    for (int i = 0; i < 40 && atMin < 4; ++i)
+    {
+        starts.push_back (t); t += iv;
+        iv = std::max (minIv, iv * 0.78);
+        if (iv <= minIv + 1.0) ++atMin;
+    }
+    Buf out; out.resize ((size_t) t + 8);
+    for (size_t i = 0; i < starts.size(); ++i)
+    {
+        const double next = i + 1 < starts.size() ? starts[i + 1] : t;
+        const size_t len = std::min<size_t> (s.size(), (size_t) ((next - starts[i]) * 0.98));
+        Buf hit = slice (s, 0, len);
+        fadeEdges (hit, 64, 128);
+        const float g = 0.65f + 0.35f * (float) i / (float) std::max<size_t> (1, starts.size() - 1);
+        for (size_t k = 0; k < hit.size() && (size_t) starts[i] + k < out.size(); ++k)
+        { out.l[(size_t) starts[i] + k] += hit.l[k] * g; out.r[(size_t) starts[i] + k] += hit.r[k] * g; }
+    }
+    return out;
+}
+}
+
+inline Buf renderRiser (const Buf& s0, const Params& p, double sr)
+{
+    if (isSeqType (p.type)) return detail::genSeq (s0, p.type, p, sr);
+    const Buf s = p.accel ? detail::accelSource (s0, p, sr) : s0;
     const size_t len = (size_t) (std::max (0.05, p.lengthBeats * 60.0 / p.bpm) * sr);
     const size_t Lb = detail::baseLengthFor (len, p.pitchRise, p.pitchCurve);
     Buf base;

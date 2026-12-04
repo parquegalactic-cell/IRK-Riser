@@ -697,6 +697,38 @@ void IrkRiserAudioProcessor::resetSoundParams()
         }
 }
 
+void IrkRiserAudioProcessor::selectType (int t)
+{
+    const auto& list = irkPresets();
+    const float modeV = getf (ids::mode);
+    resetSoundParams();
+    if (auto* mp = apvts.getParameter (ids::mode)) { mp->beginChangeGesture(); mp->setValueNotifyingHost (mp->convertTo0to1 (modeV)); mp->endChangeGesture(); }
+    int found = -1;                                   // start from the first riser preset that uses this type, so it sounds as designed
+    for (int i = 0; i < (int) list.size() && found < 0; ++i)
+    {
+        bool match = false, stut = false;
+        for (auto& kv : list[(size_t) i].values)
+        {
+            const juce::String k (kv.first);
+            if (k == "type" && juce::roundToInt (kv.second) == t) match = true;
+            if (k == "mode" && kv.second > 0.5f) stut = true;
+        }
+        if (match && ! stut) found = i;
+    }
+    bool typeSet = false;
+    if (found >= 0)
+        for (auto& kv : list[(size_t) found].values)
+            if (auto* rp = apvts.getParameter (kv.first))
+            {
+                rp->beginChangeGesture(); rp->setValueNotifyingHost (rp->convertTo0to1 (kv.second)); rp->endChangeGesture();
+                if (juce::String (kv.first) == "type") typeSet = true;
+            }
+    if (! typeSet)
+        if (auto* rp = apvts.getParameter (ids::type)) { rp->beginChangeGesture(); rp->setValueNotifyingHost (rp->convertTo0to1 ((float) t)); rp->endChangeGesture(); }
+    renderPending = true;
+    uiVersion++;
+}
+
 void IrkRiserAudioProcessor::applyPreset (int index)
 {
     const auto& list = irkPresets();
