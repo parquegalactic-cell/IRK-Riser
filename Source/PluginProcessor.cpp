@@ -697,6 +697,27 @@ void IrkRiserAudioProcessor::resetSoundParams()
         }
 }
 
+bool IrkRiserAudioProcessor::presetInCats (int idx, const std::vector<juce::String>& cats) const
+{
+    const auto& list = irkPresets();
+    if (idx < 0 || idx >= (int) list.size()) return false;
+    for (auto& c : cats) if (c == juce::String (list[(size_t) idx].category)) return true;
+    return false;
+}
+
+void IrkRiserAudioProcessor::stepInGroup (const std::vector<juce::String>& cats, int delta)
+{
+    std::vector<int> idx;
+    const int n = (int) irkPresets().size();
+    for (int i = 0; i < n; ++i) if (presetInCats (i, cats)) idx.push_back (i);
+    if (idx.empty()) return;
+    int pos = -1;
+    for (int k = 0; k < (int) idx.size(); ++k) if (idx[(size_t) k] == currentPreset) pos = k;
+    const int m = (int) idx.size();
+    if (pos < 0) pos = delta > 0 ? -1 : 0;
+    applyPreset (idx[(size_t) (((pos + delta) % m + m) % m)]);
+}
+
 void IrkRiserAudioProcessor::selectType (int t)
 {
     const auto& list = irkPresets();

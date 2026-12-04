@@ -78,3 +78,10 @@ VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabr
 - Rotulos: "PRESETS COMPLETOS" arriba y "TIPO DE RISER" junto al selector de tipo; elegir un tipo reinicia las perillas.
 - Selector SOLO RISER / RISER + PALABRA / TODA LA TOMA mas grande.
 - El tamano de la ventana se guarda solo cuando lo cambias a mano y se conserva al cerrar/abrir.
+
+## Novedades v0.9
+- Cuadros de acceso rapido (RISER NORMAL, PUMP, STUTTER BUILD, GATED, STUTTERS) con < > dentro de cada estilo.
+- El artefacto de Windows incluye INSTALAR.bat y LEEME.txt.
+- Sugerencias de palabras en la toma mucho mas visibles.
+- Segunda categoria REVERSE renombrada a REVERSE 2.
+- BPM: ya no se desactiva la sincronizacion con el DAW por un clic accidental; el boton DAW muestra el BPM del DAW si esta apagado.

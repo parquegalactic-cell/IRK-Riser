@@ -64,6 +64,9 @@ public:
     void startPreview();
     void stopPreview() { previewing = false; }
     void togglePlay();
+    bool presetInCats (int idx, const std::vector<juce::String>& cats) const;
+    void stepInGroup (const std::vector<juce::String>& cats, int delta);   // quick style boxes: < > inside a family of presets
+    double getHostBpm() const { return hostBpm.load(); }
     void selectType (int t);                         // choosing a riser type starts from a clean sound
     void resetSelection();                           // back to the word the plugin picked by itself
     void onModeChanged (bool stutter);               // riser <-> stutter: jump to a preset of that mode

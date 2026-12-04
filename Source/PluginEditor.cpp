@@ -319,6 +319,88 @@ void DiceButton::paint (juce::Graphics& g)
         g.fillEllipse (d.getX() + pt.x * d.getWidth() - pr, d.getY() + pt.y * d.getHeight() - pr, pr * 2.f, pr * 2.f);
 }
 
+QuickStyle::QuickStyle (IrkRiserAudioProcessor& p, const juce::String& t, std::vector<juce::String> c, juce::Colour cl, int g)
+    : proc (p), title (t), cats (std::move (c)), col (cl), glyph (g)
+{
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    setHelp (*this, U8 ("ACCESO RÁPIDO: pulsa el cuadro para cargar un preset de este estilo (se oye al instante). Con < > cambias de preset dentro del estilo. La rueda del mouse también."));
+}
+
+int QuickStyle::firstIndex() const
+{
+    const int n = (int) irkPresets().size();
+    for (int i = 0; i < n; ++i) if (proc.presetInCats (i, cats)) return i;
+    return 0;
+}
+
+void QuickStyle::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat().reduced (2.f);
+    const bool active = proc.presetInCats (proc.currentPreset, cats);
+    const double t = juce::Time::getMillisecondCounterHiRes() * 0.001;
+    const float pulse = 0.5f + 0.5f * (float) std::sin (t * 3.0);
+    if (active)
+        for (int i = 3; i >= 1; --i) { g.setColour (col.withAlpha ((0.12f + 0.12f * pulse) / (float) i)); g.fillRoundedRectangle (r.expanded ((float) i * 1.2f), 11.f); }
+    g.setGradientFill (juce::ColourGradient (col.withAlpha (active ? 0.75f : (hover ? 0.55f : 0.38f)), r.getX(), r.getY(),
+                                             juce::Colour (0xff070b30), r.getRight(), r.getBottom(), false));
+    g.fillRoundedRectangle (r, 10.f);
+    g.setColour (active ? juce::Colours::white.withAlpha (0.9f) : col.brighter (0.3f).withAlpha (hover ? 1.f : 0.8f));
+    g.drawRoundedRectangle (r, 10.f, active ? 2.2f : 1.5f);
+
+    // little drawing of the style
+    const auto gb = juce::Rectangle<float> (r.getX() + 32.f, r.getY() + 9.f, 38.f, r.getHeight() - 18.f);
+    juce::Path p;
+    const int N = 40;
+    for (int i = 0; i <= N; ++i)
+    {
+        const float u = (float) i / (float) N;
+        float v = 0.f;
+        switch (glyph)
+        {
+            case 0: v = std::pow (u, 2.2f); break;                                                         // rise
+            case 1: v = 0.5f + 0.45f * std::sin (u * 12.5f) * (0.4f + 0.6f * u); break;                    // pump
+            case 2: v = ((int) (u * 6.f) + 1) / 6.f; break;                                                // stutter build (steps)
+            case 3: v = std::sin (u * 14.f) > 0.f ? 0.95f : 0.1f; break;                                   // gated (square)
+            default: { const float f = std::fmod (u * 4.f, 1.f); v = f < 0.45f ? 0.9f : 0.12f; break; }    // stutters (blips)
+        }
+        const float x = gb.getX() + u * gb.getWidth(), y = gb.getBottom() - v * gb.getHeight();
+        if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+    }
+    g.setColour (juce::Colours::white.withAlpha (0.95f));
+    g.strokePath (p, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    g.setColour (juce::Colours::white); g.setFont (font (14.f, true));
+    g.drawText (title, (int) r.getX() + 80, (int) r.getY() + 4, getWidth() - 140, 18, juce::Justification::centredLeft);
+    g.setFont (font (11.5f, true));
+    g.setColour (active ? juce::Colours::white : juce::Colour (0xffdbe5ff));
+    const auto& l = irkPresets();
+    juce::String sub = U8 ("pulsa para probar");
+    if (active)
+    {
+        int pos = 0, tot = 0;
+        for (int i = 0; i < (int) l.size(); ++i) if (proc.presetInCats (i, cats)) { ++tot; if (i <= proc.currentPreset) pos = tot; }
+        sub = juce::String (l[(size_t) proc.currentPreset].name) + "   " + juce::String (pos) + "/" + juce::String (tot);
+    }
+    g.drawText (sub, (int) r.getX() + 80, (int) r.getY() + 22, getWidth() - 140, 16, juce::Justification::centredLeft);
+
+    g.setColour (juce::Colours::white); g.setFont (font (22.f, true));
+    g.drawText ("<", 2, 0, 28, getHeight(), juce::Justification::centred);
+    g.drawText (">", getWidth() - 30, 0, 28, getHeight(), juce::Justification::centred);
+}
+
+void QuickStyle::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.x < 30) proc.stepInGroup (cats, -1);
+    else if (e.x > getWidth() - 30) proc.stepInGroup (cats, 1);
+    else proc.applyPreset (proc.presetInCats (proc.currentPreset, cats) ? proc.currentPreset : firstIndex());
+    repaint();
+}
+
+void QuickStyle::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w)
+{
+    if (std::abs (w.deltaY) > 0.001f) { proc.stepInGroup (cats, w.deltaY > 0 ? -1 : 1); repaint(); }
+}
+
 void BpmBox::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat().reduced (0.5f);
@@ -342,8 +424,8 @@ void BpmBox::setBpm (double v)
     }
 }
 
-void BpmBox::mouseDrag (const juce::MouseEvent& e) { setBpm (std::round ((startBpm - e.getDistanceFromDragStartY() * 0.5) * 10.0) / 10.0); }
-void BpmBox::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) { setBpm (proc.effectiveBpm() + (w.deltaY > 0 ? 1.0 : -1.0)); }
+void BpmBox::mouseDrag (const juce::MouseEvent& e) { if (e.getDistanceFromDragStart() < 4) return; setBpm (std::round ((startBpm - e.getDistanceFromDragStartY() * 0.5) * 10.0) / 10.0); }
+void BpmBox::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) { if (proc.apvts.getRawParameterValue (ids::bpmAuto)->load() > 0.5f) return; setBpm (proc.effectiveBpm() + (w.deltaY > 0 ? 1.0 : -1.0)); }
 void BpmBox::mouseDoubleClick (const juce::MouseEvent&)
 {
     if (auto* p = proc.apvts.getParameter (ids::bpmAuto)) { p->beginChangeGesture(); p->setValueNotifyingHost (1.f); p->endChangeGesture(); }
@@ -746,7 +828,7 @@ void WaveView::paint (juce::Graphics& g)
                 bool inSel = smp >= ui.selA && smp <= ui.selB, inWord = false, inExtra = false;
                 for (auto& w : ui.words) if (smp >= w.a && smp <= w.b) { inWord = true; break; }
                 for (auto& w : ui.extras) if (smp >= w.a && smp <= w.b) { inExtra = true; break; }
-                g.setColour (inSel ? juce::Colour (0xffe6f0ff) : inExtra ? juce::Colour (0xffc9f4ff) : inWord ? juce::Colour (0xff6f8fe6) : juce::Colour (0xff2a3a82));
+                g.setColour (inSel ? juce::Colour (0xffe6f0ff) : inExtra ? juce::Colour (0xffc9f4ff) : inWord ? juce::Colour (0xffa8c0ff) : juce::Colour (0xff3a4ca8));
                 const float y0 = cy - hi / mxAbs * half, y1 = cy - lo / mxAbs * half;
                 g.fillRect ((float) px, y0, 1.f, std::max (1.f, y1 - y0));
             }
@@ -766,8 +848,9 @@ void WaveView::paint (juce::Graphics& g)
         for (auto& w : ui.words)
         {
             if (w.a >= ui.selA && w.b <= ui.selB) continue;
-            g.setColour (accent.withAlpha (0.5f));
-            g.drawRoundedRectangle (sampleToX (w.a), tl.getY() + 4.f, std::max (3.f, sampleToX (w.b) - sampleToX (w.a)), tl.getHeight() - 8.f, 5.f, 1.f);
+            const auto wr = juce::Rectangle<float> (sampleToX (w.a), tl.getY() + 3.f, std::max (3.f, sampleToX (w.b) - sampleToX (w.a)), tl.getHeight() - 6.f);
+            g.setColour (cyan.withAlpha (0.10f)); g.fillRoundedRectangle (wr, 5.f);
+            g.setColour (cyan.withAlpha (0.9f)); g.drawRoundedRectangle (wr, 5.f, 1.7f);
         }
         const float x0 = sampleToX (ui.selA), x1 = sampleToX (ui.selB);
         const auto sel = juce::Rectangle<float> (x0, tl.getY() + 2.f, std::max (4.f, x1 - x0), tl.getHeight() - 4.f);
@@ -1434,8 +1517,23 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     content.addMouseListener (this, true);
     setWantsKeyboardFocus (true);
 
+    {
+        struct Q { const char* t; std::vector<juce::String> c; juce::uint32 col; int gl; };
+        const Q qs[] = {
+            { "RISER NORMAL",  { "SUAVES", "REVERSE", "REVERSE 2" }, 0xff3a5bff, 0 },
+            { "PUMP",          { "PUMP" },                           0xff1aa6d8, 1 },
+            { "STUTTER BUILD", { "STUTTER BUILD" },                  0xff8a4dff, 2 },
+            { "GATED",         { "GATED" },                          0xff12a98a, 3 },
+            { "STUTTERS",      { "STUTTERS" },                       0xffe0407f, 4 } };
+        for (auto& q : qs)
+        {
+            quick.push_back (std::make_unique<QuickStyle> (proc, juce::String (q.t), q.c, juce::Colour (q.col), q.gl));
+            content.addAndMakeVisible (*quick.back());
+        }
+    }
+
     setResizable (true, true);
-    setResizeLimits (380, 446, 1500, 1757);
+    setResizeLimits (380, 493, 1500, 1947);
     getConstrainer()->setFixedAspectRatio ((double) W / (double) H);
     {   // open at a size that fits the screen (it can be shrunk much further by dragging the corner)
         float sc = 0.8f;
@@ -1580,7 +1678,10 @@ void IrkRiserAudioProcessorEditor::layoutControls()
     helpOverlay.setBounds (24, 86, 852, 940);
 
     // hero row: pump + sound
-    const int hy = ty + 94, hh = 200;
+    const int qy = ty + 98;
+    quick[0]->setBounds (24, qy, 278, 46);  quick[1]->setBounds (311, qy, 278, 46);  quick[2]->setBounds (598, qy, 278, 46);
+    quick[3]->setBounds (24, qy + 54, 421, 46);  quick[4]->setBounds (455, qy + 54, 421, 46);
+    const int hy = ty + 94 + 114, hh = 200;
     cards.push_back ({ "PUMP  /  ONDA", { 24, hy, 520, hh } });
     cards.push_back ({ "SONIDO DEL RISER", { 556, hy, 320, hh } });
     tremBtn.setBounds (24 + 520 - 104, hy + 6, 96, 22);
@@ -1686,7 +1787,7 @@ void IrkRiserAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFont (font (10.5f, true));
     g.drawFittedText (helpText, (int) hb.getX() + 22, (int) hb.getY(), 700, 30, juce::Justification::centredLeft, 2);
     g.setColour (dim); g.setFont (font (9.f, true));
-    g.drawText ("IRK RISER v0.8", (int) hb.getRight() - 120, (int) hb.getY(), 110, 30, juce::Justification::centredRight);
+    g.drawText ("IRK RISER v0.9", (int) hb.getRight() - 120, (int) hb.getY(), 110, 30, juce::Justification::centredRight);
 }
 
 void IrkRiserAudioProcessorEditor::timerCallback()
@@ -1707,6 +1808,11 @@ void IrkRiserAudioProcessorEditor::timerCallback()
     previewBtn.setButtonText (prev ? "PAUSA" : "ESCUCHAR");
     previewBtn.setColour (juce::TextButton::buttonColourId, prev ? juce::Colour (0xffb8862a) : juce::Colour (0xff1c8f6a));
     previewBtn.setEnabled (proc.hasOutput());
+    {
+        const bool autoB = proc.apvts.getRawParameterValue (ids::bpmAuto)->load() > 0.5f;
+        const double hb = proc.getHostBpm();
+        hostBtn.setButtonText ((! autoB && hb > 20.0) ? "DAW " + juce::String (juce::roundToInt (hb)) : juce::String ("DAW"));
+    }
     shapeView.repaint();
     dragBtn.repaint();
     if (sizeDirtyAt != 0 && juce::Time::getMillisecondCounter() - sizeDirtyAt > 700 && isShowing()) { commitSize(); sizeDirtyAt = 0; }

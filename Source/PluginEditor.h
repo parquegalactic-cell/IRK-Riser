@@ -108,6 +108,26 @@ private:
     bool hover = false;
 };
 
+// quick access box: a family of presets (Suaves, Pump, Stutter Build...) with < > inside it
+class QuickStyle : public juce::Component
+{
+public:
+    QuickStyle (IrkRiserAudioProcessor& p, const juce::String& title, std::vector<juce::String> cats, juce::Colour col, int glyph);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = false; repaint(); }
+private:
+    IrkRiserAudioProcessor& proc;
+    juce::String title;
+    std::vector<juce::String> cats;
+    juce::Colour col;
+    int glyph = 0;
+    bool hover = false;
+    int firstIndex() const;
+};
+
 class BpmBox : public juce::Component
 {
 public:
@@ -322,7 +342,8 @@ private:
     juce::uint32 sizeDirtyAt = 0; int sizeDirtyW = 0;     // window size is saved only after it stays put (closing shrinks it)
     void commitSize();
     juce::String helpText;
-    static constexpr int W = 900, H = 1054, helpY = 1012;
+    static constexpr int W = 900, H = 1168, helpY = 1126;
+    std::vector<std::unique_ptr<QuickStyle>> quick;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IrkRiserAudioProcessorEditor)
 };

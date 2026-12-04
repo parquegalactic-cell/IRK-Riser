@@ -1,0 +1,19 @@
+IRK RISER - INSTALACION EN WINDOWS
+==================================
+
+FORMA FACIL
+1. Descomprime todo el ZIP en una carpeta (no lo ejecutes desde dentro del ZIP).
+2. Haz doble clic en INSTALAR.bat. Acepta el permiso de administrador.
+3. Abre FL Studio > Options > Manage plugins > "Find installed plugins" (rescan).
+4. Busca "IRK Riser" en la lista (o en Plugin database > Installed > Effects) y cargalo en un canal / pista del mixer.
+
+FORMA MANUAL
+Copia el archivo o carpeta "IRK Riser.vst3" a:
+   C:\Program Files\Common Files\VST3\
+y haz el rescan en FL Studio.
+
+COMO USARLO (resumen)
+- Pon el plugin en la pista de tu voz, pulsa GRABAR, dale play a la voz en el DAW y pulsa PARAR.
+- Elige la palabra, prueba los cuadros de estilos rapidos y arrastra el resultado con ARRASTRAR AL DAW.
+
+IRK.STUDIOS
