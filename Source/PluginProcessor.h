@@ -14,7 +14,7 @@ inline const juce::String mode { "mode" }, type { "type" }, length { "length" },
     reverse { "reverse" }, accel { "accel" }, revLevel { "revLevel" }, bpmAuto { "bpmAuto" }, bpm { "bpm" },
     monitor { "monitor" }, loop { "loop" }, drive { "drive" }, curve { "curve" }, hpRise { "hpRise" },
     endFade { "endFade" }, echoOn { "echoOn" }, echoMix { "echoMix" }, tremWave { "tremWave" }, tremShape { "tremShape" },
-    seqDens { "seqDens" }, seqSlices { "seqSlices" }, seqGate { "seqGate" }, seqSwing { "seqSwing" }, seqAccel { "seqAccel" }, seqSeed { "seqSeed" };
+    seqDens { "seqDens" }, seqSlices { "seqSlices" }, seqGate { "seqGate" }, seqSwing { "seqSwing" }, seqAccel { "seqAccel" }, seqSeed { "seqSeed" }, listen { "listen" };
 }
 
 class IrkRiserAudioProcessor : public juce::AudioProcessor,
@@ -64,6 +64,10 @@ public:
     void startPreview();
     void stopPreview() { previewing = false; }
     void togglePlay();
+    void resetSelection();                           // back to the word the plugin picked by itself
+    void onModeChanged (bool stutter);               // riser <-> stutter: jump to a preset of that mode
+    int editorW = 0;                                 // remembered window width (so reopening keeps the size)
+    int lastPresetForMode[2] { -1, -1 };
     void toggleExtraWord (size_t sample);           // shift/ctrl-click: keep several words lit
     irk::Pump livePump() const;
     size_t previewSample() const { return previewPos.load(); }

@@ -58,3 +58,15 @@ VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabr
 - Los **?** abren un panel grande dentro del plugin, con letra grande y colores de la marca (clic en cualquier parte lo cierra).
 - **Secuenciador** (15 tipos nuevos, se eligen en el selector de tipo, que ahora tiene secciones): Hype repetido, Sirena, Trocitos al azar, Roll acelerado, Tape Stop, Chops Trap / 4x4 / Sincopados / Rolls / Melodía / Caóticos, y los de beat (Cortes, Stutter, Roll de caja, Reverso + Drop). Perillas propias: Densidad, Trozos, Puerta, Swing, Acelera, Semilla.
 - Presets nuevos: categorías **SECUENCIA** (14), **BEAT** (6) y **COMPLEJOS** (12 risers por capas).
+
+## Novedades v0.7
+- La ventana recuerda el tamano que le pusiste al cerrar/abrir.
+- Nuevo selector "SOLO RISER / RISER + PALABRA / TODA LA TOMA": con RISER + PALABRA el resto de la toma queda en silencio y no se cuela.
+- Boton SELECCION AUTO (vuelve a la palabra que elige el plugin) y zoom + / - / TODO sobre la toma (rueda = mover, Ctrl + rueda = zoom, clic derecho + arrastrar = mover).
+- Bordes de seleccion gruesos con flecha y zona de agarre mas grande; se puede seleccionar justo al inicio de la toma y trozos muy pequenos.
+- Perilla LARGO (conectada a los botones LARGO).
+- Las flechas de presets se quedan dentro del modo (Riser / Stutters) y al cambiar de modo carga un preset de ese modo.
+- El dado ya no reproduce solo.
+- 9 presets nuevos suaves (categoria SUAVES).
+- Los "?" abren una burbuja pequena junto al signo en vez de cubrir todo el plugin.
+

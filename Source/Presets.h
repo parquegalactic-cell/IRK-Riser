@@ -16,6 +16,16 @@ struct IrkPreset
 inline const std::vector<IrkPreset>& irkPresets()
 {
     static const std::vector<IrkPreset> p = {
+        // ------------------------------------------------------------------ SUAVES (pleasant, short, easy to place)
+        { "SUAVES", "Soft Reverse Lift",   { { "type", 0 }, { "length", 1 }, { "size", 0.45f }, { "tone", 0.60f }, { "build", 0.45f }, { "sweep", 0.10f }, { "endFade", 0.15f } } },
+        { "SUAVES", "Dreamy Rise",         { { "type", 1 }, { "length", 3 }, { "size", 0.65f }, { "tone", 0.70f }, { "build", 0.50f }, { "width", 1.4f }, { "sweep", 0.15f } } },
+        { "SUAVES", "Warm Swell",          { { "type", 0 }, { "length", 3 }, { "size", 0.60f }, { "tone", 0.30f }, { "build", 0.40f }, { "width", 1.2f }, { "tremOn", 1 }, { "tremRate", 0 }, { "tremDepth", 0.35f }, { "tremWave", 0 }, { "tremShape", 0.1f } } },
+        { "SUAVES", "Airy Shimmer Lift",   { { "type", 1 }, { "length", 1 }, { "size", 0.55f }, { "tone", 0.85f }, { "build", 0.55f }, { "width", 1.5f } } },
+        { "SUAVES", "Gentle Tape Rise",    { { "type", 5 }, { "length", 1 }, { "pitch", 4 }, { "size", 0.35f }, { "tone", 0.55f }, { "build", 0.40f } } },
+        { "SUAVES", "Subtle Build 2 Beats",{ { "type", 0 }, { "length", 1 }, { "size", 0.30f }, { "tone", 0.65f }, { "build", 0.65f }, { "hpRise", 0.25f }, { "noise", 0.10f } } },
+        { "SUAVES", "Vocal Halo",          { { "type", 1 }, { "length", 3 }, { "size", 0.75f }, { "tone", 0.75f }, { "build", 0.35f }, { "width", 1.7f }, { "chorusOn", 1 }, { "chorusMix", 0.35f } } },
+        { "SUAVES", "Clean Sweep",         { { "type", 0 }, { "length", 2 }, { "size", 0.40f }, { "tone", 0.70f }, { "build", 0.50f }, { "sweep", 0.45f }, { "hpRise", 0.20f } } },
+        { "SUAVES", "Slow Breath",         { { "type", 0 }, { "length", 3 }, { "size", 0.70f }, { "tone", 0.50f }, { "build", 0.45f }, { "tremOn", 1 }, { "tremRate", 0 }, { "tremDepth", 0.45f }, { "tremWave", 1 }, { "tremShape", 0.2f }, { "tremAccel", 0.1f } } },
         // ------------------------------------------------------------------ REVERSE
         { "REVERSE", "Wave Rise 1 Bar",     { { "type", 0 }, { "length", 3 }, { "size", 0.60f }, { "tone", 0.65f }, { "build", 0.60f }, { "sweep", 0.15f }, { "hpRise", 0.15f } } },
         { "REVERSE", "Wave Rise 2 Bars",    { { "type", 0 }, { "length", 5 }, { "size", 0.75f }, { "tone", 0.60f }, { "build", 0.65f }, { "sweep", 0.20f }, { "width", 1.4f } } },

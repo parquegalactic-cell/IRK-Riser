@@ -8,9 +8,9 @@ const double IrkRiserAudioProcessor::rateBeatsTable[7] = { 1.0, 0.5, 1.0 / 3.0, 
 
 static constexpr int kPeakCols = 1000;
 
-static void peaksOf (const irk::Buf& b, std::vector<float>& mn, std::vector<float>& mx)
+static void peaksOf (const irk::Buf& b, std::vector<float>& mn, std::vector<float>& mx, int kPeakCols = ::kPeakCols)
 {
-    mn.assign (kPeakCols, 0.f); mx.assign (kPeakCols, 0.f);
+    mn.assign ((size_t) kPeakCols, 0.f); mx.assign ((size_t) kPeakCols, 0.f);
     const size_t n = b.size();
     if (n == 0) return;
     for (int c = 0; c < kPeakCols; ++c)
@@ -49,6 +49,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     pct (ids::width, "Width", 1.f, 2.f);
     pct (ids::build, "Build", 0.5f);
     layout.add (std::make_unique<Bool> (pid (ids::dryEnd), "With Take", true));
+    layout.add (std::make_unique<Choice> (pid (ids::listen), "Listen", SA ({ "Solo riser", "Riser + palabra", "Toda la toma" }), 2));
     layout.add (std::make_unique<Float> (pid (ids::pitch), "Pitch Rise", R (0.f, 24.f, 0.1f), 0.f));
     layout.add (std::make_unique<Float> (pid (ids::curve), "Pitch Curve", R (0.f, 1.f, 0.001f), 0.5f));
     pct (ids::sweep, "Filter Sweep", 0.f);
@@ -306,7 +307,7 @@ void IrkRiserAudioProcessor::setTake (irk::Buf&& b)
     auto words2 = irk::detectWords (b, sr);
     const auto sel = irk::pickDefaultWord (b, words2, sr);
     std::vector<float> mn, mx;
-    peaksOf (b, mn, mx);
+    peaksOf (b, mn, mx, 6000);
     {
         juce::ScopedLock sl (dataLock);
         take = std::make_shared<const irk::Buf> (std::move (b));
@@ -337,7 +338,7 @@ void IrkRiserAudioProcessor::resampleTakeTo (double newSr)
         juce::ScopedLock sl (dataLock);
         selA = (size_t) ((double) selA * ratio); selB = std::min (nb.size(), (size_t) ((double) selB * ratio));
         for (auto& w : words) { w.a = (size_t) ((double) w.a * ratio); w.b = std::min (nb.size(), (size_t) ((double) w.b * ratio)); }
-        peaksOf (nb, takeMin, takeMax);
+        peaksOf (nb, takeMin, takeMax, 6000);
         take = std::make_shared<const irk::Buf> (std::move (nb));
         takeSr = newSr;
     }
@@ -372,6 +373,8 @@ void IrkRiserAudioProcessor::setSelection (size_t a, size_t b)
         if (! take) return;
         if (a > b) std::swap (a, b);
         b = std::min (b, take->size());
+        const size_t minLen = (size_t) (0.04 * takeSr);       // tiny pieces are valid (stutters), just never empty
+        if (b < a + minLen) { if (a + minLen <= take->size()) b = a + minLen; else { b = take->size(); a = b > minLen ? b - minLen : 0; } }
         if (b <= a + 64) return;
         selA = a; selB = b;
         extras.clear();
@@ -475,7 +478,8 @@ void IrkRiserAudioProcessor::doRender()
     irk::Params p = buildParams();
     p.tremExternal = true;                                  // the pump is applied live while playing
     const bool riserMode = p.mode == irk::Mode::Riser;
-    const bool ctxOn = getf (ids::dryEnd) > 0.5f && riserMode;
+    const int listenMode = juce::jlimit (0, 2, (int) getf (ids::listen));
+    const bool ctxOn = listenMode > 0 && riserMode;
     const int mm = (int) getf (ids::monitor);
     const size_t nTake = t->size();
 
@@ -497,7 +501,20 @@ void IrkRiserAudioProcessor::doRender()
         for (size_t j = 0; j < risers.size(); ++j) pre = std::max (pre, risers[j].size() > segs[j].a ? risers[j].size() - segs[j].a : (size_t) 0);
         total = pre + nTake;
         tb.resize (total);
-        for (size_t i = 0; i < nTake; ++i) { tb.l[pre + i] = t->l[i]; tb.r[pre + i] = t->r[i]; }
+        if (listenMode == 2)
+            for (size_t i = 0; i < nTake; ++i) { tb.l[pre + i] = t->l[i]; tb.r[pre + i] = t->r[i]; }
+        else
+        {   // only the chosen word(s): the rest of the take is muted so nothing else leaks into the riser
+            const size_t fe = (size_t) (0.006 * takeSr);
+            for (auto& sg : segs)
+                for (size_t i = sg.a; i < std::min (sg.b, nTake); ++i)
+                {
+                    float g = 1.f;
+                    if (i - sg.a < fe) g = (float) (i - sg.a) / (float) fe;
+                    if (sg.b - i < fe) g = std::min (g, (float) (sg.b - i) / (float) fe);
+                    tb.l[pre + i] = t->l[i] * g; tb.r[pre + i] = t->r[i] * g;
+                }
+        }
         const size_t nOut = (size_t) (0.030 * takeSr), nIn = (size_t) (0.006 * takeSr);
         for (size_t j = 0; j < risers.size(); ++j)
         {
@@ -673,7 +690,7 @@ void IrkRiserAudioProcessor::resetSoundParams()
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
         {
             const auto& id = rp->paramID;
-            if (id == ids::bpm || id == ids::bpmAuto || id == ids::monitor || id == ids::loop) continue;
+            if (id == ids::bpm || id == ids::bpmAuto || id == ids::monitor || id == ids::loop || id == ids::listen) continue;
             rp->beginChangeGesture();
             rp->setValueNotifyingHost (rp->getDefaultValue());
             rp->endChangeGesture();
@@ -694,6 +711,8 @@ void IrkRiserAudioProcessor::applyPreset (int index)
             rp->endChangeGesture();
         }
     currentPreset = index;
+    {   bool stut = false; for (auto& kv : list[(size_t) index].values) if (juce::String (kv.first) == "mode" && kv.second > 0.5f) stut = true;
+        lastPresetForMode[stut ? 1 : 0] = index; }
     cursorUser = false;
     autoPreview = true;               // hear every preset immediately: fast A/B-ing
     renderPending = true;
@@ -738,22 +757,61 @@ void IrkRiserAudioProcessor::randomize()
         if (chance (0.35f)) setV ("hpRise", rnd (0.2f, 0.7f));
         if (chance (0.25f)) setV ("noise", rnd (0.1f, 0.5f));
         if (chance (0.15f) || t == 4) { setV ("tremOn", 1.f); setV ("tremRate", (float) r.nextInt (6)); setV ("tremDepth", rnd (0.5f, 1.f)); setV ("tremAccel", rnd (0.f, 0.8f)); }
-        if (chance (0.2f)) setV ("dryEnd", 0.f);
         if (chance (0.25f)) setV ("endFade", rnd (0.1f, 0.6f));
     }
     if (chance (0.2f)) { setV ("phaserOn", 1.f); setV ("phaserMix", rnd (0.3f, 0.8f)); }
     if (chance (0.25f)) { setV ("chorusOn", 1.f); setV ("chorusMix", rnd (0.25f, 0.7f)); }
     if (chance (0.2f)) { setV ("echoOn", 1.f); setV ("echoMix", rnd (0.25f, 0.6f)); }
     if (chance (0.2f)) setV ("drive", rnd (0.1f, 0.6f));
-    autoPreview = true;
+    autoPreview = false;              // the dice only prepares the sound: the user presses play when they want
     renderPending = true;
     uiVersion++;
 }
 
+static bool presetIsStutter (const IrkPreset& p)
+{
+    for (auto& kv : p.values) if (juce::String (kv.first) == "mode" && kv.second > 0.5f) return true;
+    return false;
+}
+
 void IrkRiserAudioProcessor::stepPreset (int delta)
 {
-    const int n = (int) irkPresets().size();
-    applyPreset ((currentPreset + delta + n) % n);
+    // step only inside the current mode (riser presets or stutter presets), so the < > arrows never jump out of it
+    const auto& list = irkPresets();
+    const bool st = getf (ids::mode) > 0.5f;
+    std::vector<int> idx;
+    for (int i = 0; i < (int) list.size(); ++i) if (presetIsStutter (list[(size_t) i]) == st) idx.push_back (i);
+    if (idx.empty()) return;
+    int pos = -1;
+    for (int k = 0; k < (int) idx.size(); ++k) if (idx[(size_t) k] == currentPreset) pos = k;
+    const int n = (int) idx.size();
+    if (pos < 0) pos = delta > 0 ? -1 : 0;
+    applyPreset (idx[(size_t) (((pos + delta) % n + n) % n)]);
+}
+
+void IrkRiserAudioProcessor::onModeChanged (bool stutter)
+{
+    const auto& list = irkPresets();
+    if (list.empty()) return;
+    if (presetIsStutter (list[(size_t) juce::jlimit (0, (int) list.size() - 1, currentPreset)]) == stutter) return;
+    int target = lastPresetForMode[stutter ? 1 : 0];
+    if (target < 0)
+        for (int i = 0; i < (int) list.size(); ++i) if (presetIsStutter (list[(size_t) i]) == stutter) { target = i; break; }
+    if (target >= 0) applyPreset (target);
+}
+
+void IrkRiserAudioProcessor::resetSelection()
+{
+    {
+        juce::ScopedLock sl (dataLock);
+        if (! take || words.empty()) return;
+        const auto d = irk::pickDefaultWord (*take, words, takeSr);
+        selA = d.a; selB = d.b;
+        extras.clear();
+        cursorUser = false;
+    }
+    renderPending = true;
+    uiVersion++;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -761,6 +819,7 @@ void IrkRiserAudioProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     auto state = apvts.copyState();
     state.setProperty ("preset", currentPreset, nullptr);
+    state.setProperty ("editorW", editorW, nullptr);
 
     std::shared_ptr<const irk::Buf> t;
     size_t a, b, start = 0;
@@ -814,6 +873,7 @@ void IrkRiserAudioProcessor::setStateInformation (const void* data, int size)
         vt.removeChild (tv, nullptr);
     }
     currentPreset = (int) vt.getProperty ("preset", 0);
+    editorW = (int) vt.getProperty ("editorW", 0);
     apvts.replaceState (vt);
 
     if (! nb.empty())

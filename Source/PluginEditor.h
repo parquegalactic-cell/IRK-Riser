@@ -155,8 +155,10 @@ private:
 class WaveView : public juce::Component
 {
 public:
-    explicit WaveView (IrkRiserAudioProcessor& p) : proc (p) {}
+    explicit WaveView (IrkRiserAudioProcessor& p);
     void refresh();
+    void resized() override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
@@ -171,12 +173,22 @@ private:
     juce::Rectangle<float> riserLane() const { return { 10.f, 198.f, (float) getWidth() - 20.f, (float) getHeight() - 208.f }; }
     float sampleToX (size_t s) const;
     size_t xToSample (float x) const;
+    // zoom of the take lane (domain = take samples + the 'pre' lead-in, same units as sampleToX)
+    double v0 = 0.0, v1 = 0.0;                 // v1 <= v0 -> whole take
+    size_t lastTakeLen = 0;
+    bool zoomed() const { return v1 > v0; }
+    void viewRange (double& a, double& b) const;
+    void zoomBy (double factor, double centre = -1.0);
+    void zoomFit();
+    void clampView();
+    juce::TextButton zoomInBtn { "+" }, zoomOutBtn { "-" }, zoomFitBtn { "TODO" }, autoSelBtn { "SELECCION AUTO" };
     void seekTo (float x);
     void seekRiser (float x);
-    enum class Drag { None, A, B, New, Seek, SeekRiser } drag = Drag::None;
+    enum class Drag { None, A, B, New, Seek, SeekRiser, Pan } drag = Drag::None;
     size_t anchor = 0;
     bool moved = false;
     float hoverX = -1.f;
+    double panStart = 0.0;
 };
 
 // ---- pump / wave shape: live drawing of the curve. Drag = shape (left/right) and depth (up/down), right-click = pick a shape
@@ -196,22 +208,11 @@ private:
     float getParam (const juce::String& id) const;
 };
 
-// big readable explanation panel that opens over the plugin (used by the "?" dots)
-class HelpCard : public juce::Component
-{
-public:
-    void show (const juce::String& t, const juce::String& b) { title = t; body = b; setVisible (true); toFront (false); repaint(); }
-    void paint (juce::Graphics&) override;
-    void mouseDown (const juce::MouseEvent&) override { setVisible (false); }
-private:
-    juce::String title, body;
-};
-
 class HelpDot : public juce::Component
 {
 public:
     HelpDot (const juce::String& title, const juce::String& body);
-    std::function<void (const juce::String&, const juce::String&)> onOpen;
+    std::function<void (HelpDot*, const juce::String&, const juce::String&)> onOpen;
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
     void mouseEnter (const juce::MouseEvent&) override { hover = true; repaint(); }
@@ -269,6 +270,7 @@ private:
     bool stutterMode() const { return proc.apvts.getRawParameterValue (ids::mode)->load() > 0.5f; }
     bool seqType() const { return ! stutterMode() && (int) proc.apvts.getRawParameterValue (ids::type)->load() >= (int) irk::Type::HypeRepeat; }
     void showHelpFor (juce::Component*);
+    void showBubble (HelpDot*, const juce::String&, const juce::String&);
 
     struct Card { juce::String title; juce::Rectangle<int> r; };
     struct Caption { juce::String text; int x, y, w; };
@@ -285,13 +287,12 @@ private:
     BpmBox bpmBox;
     PresetSelector presetSel;
     DiceButton dice;
-    Segmented modeSel, monitorSel;
+    Segmented modeSel, monitorSel, listenSeg;
     ArrowSelector typeSel;
     DragButton dragBtn;
     HelpOverlay helpOverlay;
-    HelpCard helpCard;
     juce::TextButton captureBtn { "GRABAR" }, previewBtn { "ESCUCHAR" }, clearBtn { "BORRAR" }, helpBtn { "?" };
-    juce::ToggleButton loopBtn { "REPETIR" }, hostBtn { "DAW" }, dryBtn { "CON TU TOMA" }, tremBtn { "ON" },
+    juce::ToggleButton loopBtn { "REPETIR" }, hostBtn { "DAW" }, tremBtn { "ON" },
         phaserBtn { "PHASER" }, chorusBtn { "CHORUS" }, echoBtn { "ECHO" }, reverseBtn { "REVERSE" }, accelBtn { "ACCEL x2" };
     juce::ComboBox rateBox;
     std::vector<std::unique_ptr<HelpDot>> dots;
@@ -301,14 +302,15 @@ private:
 
     std::unique_ptr<Knob> kSeqDens, kSeqSlices, kSeqGate, kSeqSwing, kSeqAccel, kSeqSeed, kTremShape, kPitch, kCurve, kSweep, kHp, kNoise, kBuild, kDrive, kDriveS, kSize, kTone, kWidth, kTremDepth, kTremAccel,
         kPhaserMix, kChorusMix, kEchoMix, kLowCut, kLevel, kEndFade, kRepeats, kFade, kPan, kRevLevel;
+    std::unique_ptr<Knob> kLength;
 
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
-    std::unique_ptr<BA> aLoop, aHost, aDry, aTrem, aPhaser, aChorus, aEcho, aReverse, aAccel;
+    std::unique_ptr<BA> aLoop, aHost, aTrem, aPhaser, aChorus, aEcho, aReverse, aAccel;
     std::unique_ptr<CA> aRate;
 
     uint32_t lastVersion = 0xffffffff;
-    bool lastStutter = false, lastSeq = false;
+    bool lastStutter = false, lastSeq = false, firstLayout = true;
     float scale = 1.f;
     juce::String helpText;
     static constexpr int W = 900, H = 1054, helpY = 1012;
