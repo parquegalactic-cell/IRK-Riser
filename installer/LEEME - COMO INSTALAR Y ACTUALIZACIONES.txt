@@ -1,0 +1,159 @@
+﻿╔════════════════════════════════════════════════════════════════════════════╗
+║                                                                            ║
+║        ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄        ║
+║                                                                            ║
+║                            ███   ██████▄   ██   ██                         ║
+║                            ███   ██▀▀▀██   ██ ▄██▀                         ║
+║                          ███    ██████▀   ████▀                            ║
+║                          ███    ██▀██▄    ██▀██▄                           ║
+║                        ███     ██  ▀██▄  ██  ▀██▄                          ║
+║                        ███     ██   ▀██  ██   ▀██                          ║
+║                                                                            ║
+║                            S  T  U  D  I  O  S                             ║
+║        ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀        ║
+║                                                                            ║
+║         I R K   R I S E R   ·   R I S E R S   Y   S T U T T E R S          ║
+║          VST3 para FL Studio  ·  Windows 64 bits  ·  versión 1.0           ║
+║                                                                            ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃  ►  COMO INSTALARLO  (con instalador: 1 minuto)                           ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+
+  ★ LA FORMA MAS FACIL:  el instalador.
+    1. Descomprime este zip (clic derecho > "Extraer todo...").
+    2. Clic DERECHO en  "Instalador (ejecutar como administrador).bat"  >  "Ejecutar como administrador".
+    3. Se abre una ventana azul con el logo de IRK: presiona cualquier tecla y listo.
+    4. Al terminar te dice el SIGUIENTE PASO: en FL Studio, arriba a la izquierda,
+       Options > Manage plugins > "Find installed plugins" (escanear).
+    Instala o actualiza solo, sin duplicar nada: si ya tenías IRK Riser, lo reemplaza.
+    (No descarga nada de internet: solo copia el plugin. Puedes abrirlo con el Bloc de notas si quieres verlo.)
+
+  ¿Prefieres hacerlo a mano? Sigue estos 3 pasos (sin instalador):
+
+  ┌─ PASO 1 ─────────────────────────────────────────────────────────────┐
+  │  DESCOMPRIME EL ZIP                                                   │
+  │  Clic derecho sobre el zip  →  "Extraer todo..."                      │
+  │  (si no abre: clic derecho > Propiedades > "Desbloquear" > Aplicar)   │
+  └──────────────────────────────────────────────────────────────────────┘
+                                    ▼
+  ┌─ PASO 2 ─────────────────────────────────────────────────────────────┐
+  │  COPIA LA CARPETA "IRK Riser.vst3" COMPLETA (no solo el archivo)      │
+  │  y pégala en esta dirección:                                          │
+  │                                                                       │
+  │      C:\Program Files\Common Files\VST3\                              │
+  │                                                                       │
+  │  Windows pedirá permiso: pulsa "Continuar".                           │
+  └──────────────────────────────────────────────────────────────────────┘
+                                    ▼
+  ┌─ PASO 3 ─────────────────────────────────────────────────────────────┐
+  │  ABRE FL STUDIO Y ESCANEA                                             │
+  │  Options  →  Manage plugins  →  "Find installed plugins"              │
+  │  Busca "IRK Riser" y cárgalo en un slot de efecto del Mixer           │
+  │  (en la pista donde suena tu voz).                                    │
+  └──────────────────────────────────────────────────────────────────────┘
+
+  ✔ Listo. No necesitas programas, instaladores ni scripts.
+
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃  ▶  COMO SE USA EN 30 SEGUNDOS                                            ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+
+   1. Pon IRK Riser en la pista de tu voz (o de tu beat).
+   2. Pulsa GRABAR, dale play a la voz en FL y pulsa PARAR. El plugin encuentra las palabras solo.
+   3. Elige la palabra: clic en ella o arrastra un trozo (los bordes gruesos se mueven; + / - hacen zoom).
+   4. Prueba los cuadros de estilos rápidos (RISER NORMAL, PUMP, STUTTER BUILD, GATED, STUTTERS):
+      pulsa el cuadro y usa  <  >  para pasar de un preset a otro. El dado crea uno al azar.
+   5. Ajusta PUMP, TAMAÑO, TONO y LARGO. Pasa el mouse por cualquier cosa y abajo te dice qué hace.
+   6. Agarra  ARRASTRAR AL DAW  y suéltalo en tu lista de reproducción, justo antes de la palabra.
+      (Doble clic en ese botón = guardar WAV.)  ESPACIO = play / pausa.
+
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃  ↻  COMO ACTUALIZARLO  (si ya tenías una versión)                         ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+
+   1.  CIERRA FL Studio por completo.
+   2.  Usa el instalador otra vez: reemplaza la versión vieja sin duplicarla.
+       (A mano: entra a  C:\Program Files\Common Files\VST3\  y BORRA la carpeta vieja
+       "IRK Riser.vst3", luego pega la nueva.)
+   3.  Abre FL Studio →  Manage plugins →  activa "Rescan plugins with errors"
+       y pulsa "Find installed plugins".
+
+   Tus proyectos siguen funcionando: la toma grabada se guarda dentro del proyecto.
+
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃  !  SI ALGO NO SALE BIEN                                                  ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+
+   ✖ FL dice "There was a problem opening the plugin IRK Riser"
+       →  Pasa si quedó una versión vieja o mezclada. Cierra FL, borra la
+          carpeta "IRK Riser.vst3", pega la nueva y vuelve a escanear.
+       →  Verifica que pegaste la CARPETA completa y que dentro hay
+          Contents\x86_64-win\IRK Riser.vst3
+
+   ✖ El antivirus (Windows Defender / SmartScreen / navegador) lo marca o bloquea la descarga
+       →  Es un FALSO POSITIVO: el plugin aún no tiene firma digital (las firmas son de pago).
+          El instalador NO descarga nada ni toca nada más: solo copia la carpeta del plugin.
+          Windows Seguridad > Protección antivirus > Historial de protección >
+          "Permitir en el dispositivo" (o agrégalo a Exclusiones).
+          Si el navegador bloquea el zip: "Conservar" / "Más información > Ejecutar de todas formas".
+          Si el zip no se abre: clic derecho > Propiedades > "Desbloquear" > Aplicar.
+
+   ✖ No aparece en la lista de plugins
+       →  Revisa que FL tenga la ruta  C:\Program Files\Common Files\VST3\
+          en "Plugin search paths" (con la casilla marcada) y escanea de nuevo.
+
+   ✖ El BPM no sigue a tu proyecto
+       →  Activa el botón DAW (junto a la caja BPM). Si está apagado muestra "DAW 128" (el tempo real).
+
+   ✖ Va entrecortado: usa menos efectos a la vez (Phaser / Chorus / Echo) o un LARGO más corto.
+
+╔════════════════════════════════════════════════════════════════════════════╗
+║                                                                            ║
+║              ◆  IRK.STUDIOS  ·  hecho para sonar distinto  ◆               ║
+║                                                                            ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+
+
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃  ★  ACTUALIZACIONES  (la más nueva primero)                               ┃
+┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+
+NOVEDADES v1.0
+- NUEVO: ESCUCHAR TROZO. Oyes solo la parte que seleccionaste de tu toma, sin riser: botón, doble clic sobre la toma, o ESPACIO con el mouse encima de la toma.
+- NUEVO: DESHACER / REHACER (Ctrl + Z / Ctrl + Y y botones). Guarda los últimos 80 cambios: perillas, presets y selección.
+- PUMP: ACELERAR ahora hace que las ondas empiecen lentas y se vuelvan rápidas (o al revés), con la perilla CUÁNDO para elegir en qué parte ocurre. Categoría nueva de presets: PUMP ACEL.
+- NUEVO: FADE IN / FADE OUT del volumen y PANEO automático (izquierda a derecha, vaivén, acelerado, frenado, zigzag).
+- NUEVO: cuadro de acceso rápido TAPE STOP y categoría de presets TAPE STOP (9 variantes).
+- Interruptor del PUMP mucho más visible; botón ARRASTRAR AL DAW más grande y con espacio alrededor para no tocar otros botones por error.
+- "Gentle Tape Rise" pasó a la categoría TAPE.
+
+NOVEDADES v0.9
+- NUEVO: cuadros de acceso rápido a los estilos (Riser normal, Pump, Stutter build, Gated, Stutters) con flechas < > dentro de cada uno.
+- Las sugerencias de palabras en la toma se ven mucho más.
+- La segunda categoría REVERSE ahora se llama REVERSE 2.
+- Arreglo del BPM: un clic accidental ya no apaga la sincronización con el DAW; el botón DAW muestra el tempo del proyecto.
+- Incluye este instalador y las instrucciones.
+
+NOVEDADES v0.8
+- Textos de las perillas en blanco y con brillo, legibles de lejos.
+- ARRASTRAR AL DAW con aura animada.
+- ACELERAR también para el riser normal (tu palabra se repite cada vez más rápido antes del riser).
+- Rótulos claros: "PRESETS COMPLETOS" (arriba) y "TIPO DE RISER". Cambiar de tipo reinicia las perillas.
+- La ventana se acuerda del tamaño que le pusiste.
+
+NOVEDADES v0.7
+- Selector SOLO RISER / RISER + PALABRA / TODA LA TOMA (el resto de la toma no se cuela).
+- Botón SELECCIÓN AUTO, zoom + / - sobre la toma, bordes de selección gruesos.
+- Perilla LARGO conectada a los botones de largo; flechas de preset respetan el modo Riser / Stutters.
+- El dado ya no reproduce solo. 9 presets suaves nuevos. Los "?" abren una burbuja pequeña.
+
+NOVEDADES v0.6
+- Secuenciador: Hype repetido, Sirena, Trocitos al azar, Roll acelerado, Tape stop, Chops (Trap, 4x4, Sincopados, Rolls, Melodía, Caóticos) y efectos para beats.
+- Presets nuevos: SECUENCIA, BEAT y COMPLEJOS (risers por capas). Textos con tildes corregidos.
+
+NOVEDADES v0.5 y anteriores
+- PUMP / ONDA en vivo con 5 formas, tercera barra SOLO EL RISER, Shift/Ctrl + clic para varias palabras,
+  CON TU TOMA, LARGO en compases, ARRASTRAR AL DAW, más de 50 presets y dado, espectro en vivo, logo IRK.STUDIOS.

@@ -61,7 +61,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     const juce::StringArray rates { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64" };
     layout.add (std::make_unique<Choice> (pid (ids::tremRate), "Tremolo Rate", rates, 3));
     pct (ids::tremDepth, "Tremolo Depth", 0.5f);
-    pct (ids::tremAccel, "Tremolo Accel", 0.f);
+    layout.add (std::make_unique<Float> (pid (ids::tremAccel), "Pump Speed Change", R (-1.f, 1.f, 0.001f), 0.f));
+    pct (ids::tremWhen, "Pump Change When", 0.5f);
+    pct (ids::lvFadeIn, "Riser Fade In", 0.f);
+    pct (ids::lvFadeOut, "Riser Fade Out", 0.f);
+    layout.add (std::make_unique<Choice> (pid (ids::panPat), "Pan Pattern",
+        SA ({ "Apagado", "Izq > Der", "Der > Izq", U8 ("Vaivén"), U8 ("Vaivén acelerado"), U8 ("Vaivén frenado"), "Al azar suave" }), 0));
+    pct (ids::panWidth, "Pan Width", 0.7f);
+    layout.add (std::make_unique<Float> (pid (ids::panSpeed), "Pan Speed", R (0.5f, 8.f, 0.01f), 2.f));
     layout.add (std::make_unique<Choice> (pid (ids::tremWave), "Pump Shape", SA ({ "Onda", U8 ("Triángulo"), "Cuadrada", "Pulso", "Sidechain" }), 0));
     pct (ids::tremShape, "Pump Hardness", 0.35f);
 
@@ -104,7 +111,12 @@ IrkRiserAudioProcessor::IrkRiserAudioProcessor()
 {
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+        {
             apvts.addParameterListener (rp->paramID, this);
+            paramIndex[rp->paramID] = (int) plist.size();
+            plist.push_back (rp);
+        }
+    rebuildMirror();
     worker.startThread();
 }
 
@@ -194,7 +206,9 @@ void IrkRiserAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                         const size_t idx = pos - ly.start;
                         const float g = irk::pumpGain (pump, (double) idx, (double) ly.len, sampleRate);
                         gSm[k] += (g - gSm[k]) * 0.08f;                 // tiny smoothing so live changes never click
-                        l += ly.data.l[idx] * gSm[k]; r += ly.data.r[idx] * gSm[k];
+                        float pl = 1.f, pr = 1.f;
+                        if (pump.panPat > 0) irk::panGains (irk::panPos (pump, (double) idx, (double) ly.len), pl, pr);
+                        l += ly.data.l[idx] * gSm[k] * pl; r += ly.data.r[idx] * gSm[k] * pr;
                     }
                     oL[i] += std::clamp (l, -1.f, 1.f);
                     if (nch > 1) oR[i] += std::clamp (r, -1.f, 1.f);
@@ -202,6 +216,29 @@ void IrkRiserAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 }
                 previewPos = pos;
             }
+        }
+    }
+
+    // ---- the selected piece of the take, played on its own
+    if (piecePlaying.load())
+    {
+        const int mm = (int) getf (ids::monitor);
+        const bool loopOn = getf (ids::loop) > 0.5f;
+        const juce::ScopedTryLock tl (outLock);
+        if (tl.isLocked() && ! pieceBuf.empty())
+        {
+            if (mm != 1) buffer.clear();
+            size_t pos = piecePos.load();
+            float* oL = buffer.getWritePointer (0);
+            float* oR = buffer.getWritePointer (nch > 1 ? 1 : 0);
+            for (int i = 0; i < n; ++i)
+            {
+                if (pos >= pieceBuf.size()) { if (loopOn) pos = 0; else { piecePlaying = false; break; } }
+                oL[i] += pieceBuf.l[pos];
+                if (nch > 1) oR[i] += pieceBuf.r[pos];
+                ++pos;
+            }
+            piecePos = pos;
         }
     }
 
@@ -236,13 +273,16 @@ irk::Pump IrkRiserAudioProcessor::livePump() const
     p.bpm = std::max (20.0, effBpm.load());
     p.tremOn = getf (ids::tremOn) > 0.5f;
     p.tremRateBeats = rateBeatsTable[juce::jlimit (0, 6, (int) getf (ids::tremRate))];
-    p.tremDepth = getf (ids::tremDepth); p.tremAccel = getf (ids::tremAccel);
+    p.tremDepth = getf (ids::tremDepth); p.tremAccel = getf (ids::tremAccel); p.tremWhen = getf (ids::tremWhen);
     p.tremWave = juce::jlimit (0, 4, (int) getf (ids::tremWave)); p.tremShape = getf (ids::tremShape);
+    p.tremWhen = getf (ids::tremWhen); p.lvFadeIn = getf (ids::lvFadeIn); p.lvFadeOut = getf (ids::lvFadeOut);
+    p.panPat = juce::jlimit (0, 6, (int) getf (ids::panPat)); p.panWidth = getf (ids::panWidth); p.panSpeed = getf (ids::panSpeed);
     return irk::pumpOf (p);
 }
 
 void IrkRiserAudioProcessor::toggleExtraWord (size_t sample)
 {
+    beginUndoBurst();
     {
         juce::ScopedLock sl (dataLock);
         if (! take) return;
@@ -268,6 +308,7 @@ void IrkRiserAudioProcessor::seekPreview (float f)
     cursor = juce::jlimit (0.f, 0.999f, f);
     cursorUser = true;
     previewPos = (size_t) ((double) cursor.load() * (double) len);
+    piecePlaying = false;
     previewing = true;
 }
 
@@ -368,6 +409,7 @@ void IrkRiserAudioProcessor::loadAudioFile (const juce::File& f)
 
 void IrkRiserAudioProcessor::setSelection (size_t a, size_t b)
 {
+    beginUndoBurst();
     {
         juce::ScopedLock sl (dataLock);
         if (! take) return;
@@ -599,6 +641,7 @@ void IrkRiserAudioProcessor::startPreview()
 {
     if (! hasOutput()) return;
     previewPos = (size_t) ((double) cursor.load() * (double) std::max (outLenAtomic.load(), (size_t) 1));
+    piecePlaying = false;
     previewing = true;
 }
 
@@ -637,13 +680,15 @@ bool IrkRiserAudioProcessor::exportWav (const juce::File& dest) const
     if (! copy.empty())
     {   // bake the pump in, keeping the loudness of the riser
         const irk::Pump pump = livePump();
-        if (pump.on)
+        if (pump.active() || pump.panPat > 0)
         {
             const float before = irk::detail::peakOf (copy);
             for (size_t i = 0; i < copy.size(); ++i)
             {
                 const float g = irk::pumpGain (pump, (double) i, (double) copy.size(), takeSr);
-                copy.l[i] *= g; copy.r[i] *= g;
+                float pl = 1.f, pr = 1.f;
+                if (pump.panPat > 0) irk::panGains (irk::panPos (pump, (double) i, (double) copy.size()), pl, pr);
+                copy.l[i] *= g * pl; copy.r[i] *= g * pr;
             }
             const float after = irk::detail::peakOf (copy);
             if (after > 1e-6f) for (size_t i = 0; i < copy.size(); ++i) { copy.l[i] *= before / after; copy.r[i] *= before / after; }
@@ -720,6 +765,7 @@ void IrkRiserAudioProcessor::stepInGroup (const std::vector<juce::String>& cats,
 
 void IrkRiserAudioProcessor::selectType (int t)
 {
+    beginUndoBurst();
     const auto& list = irkPresets();
     const float modeV = getf (ids::mode);
     resetSoundParams();
@@ -752,6 +798,7 @@ void IrkRiserAudioProcessor::selectType (int t)
 
 void IrkRiserAudioProcessor::applyPreset (int index)
 {
+    beginUndoBurst();
     const auto& list = irkPresets();
     if (list.empty()) return;
     index = juce::jlimit (0, (int) list.size() - 1, index);
@@ -774,6 +821,7 @@ void IrkRiserAudioProcessor::applyPreset (int index)
 
 void IrkRiserAudioProcessor::randomize()
 {
+    beginUndoBurst();
     juce::Random r;
     auto setV = [&] (const char* id, float v)
     {
@@ -855,6 +903,7 @@ void IrkRiserAudioProcessor::onModeChanged (bool stutter)
 
 void IrkRiserAudioProcessor::resetSelection()
 {
+    beginUndoBurst();
     {
         juce::ScopedLock sl (dataLock);
         if (! take || words.empty()) return;
@@ -927,6 +976,8 @@ void IrkRiserAudioProcessor::setStateInformation (const void* data, int size)
     }
     currentPreset = (int) vt.getProperty ("preset", 0);
     editorW = (int) vt.getProperty ("editorW", 0);
+    undoStack.clear(); redoStack.clear();
+    rebuildMirror();
     apvts.replaceState (vt);
 
     if (! nb.empty())
@@ -946,3 +997,125 @@ void IrkRiserAudioProcessor::setStateInformation (const void* data, int size)
 juce::AudioProcessorEditor* IrkRiserAudioProcessor::createEditor() { return new IrkRiserAudioProcessorEditor (*this); }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new IrkRiserAudioProcessor(); }
+
+
+// ------------------------------------------------------------------------------------------------
+// Piece of the take on its own
+// ------------------------------------------------------------------------------------------------
+void IrkRiserAudioProcessor::playPiece()
+{
+    autoPreview = false;
+    if (piecePlaying.load()) { piecePlaying = false; return; }
+    irk::Buf b;
+    size_t a = 0;
+    {
+        juce::ScopedLock sl (dataLock);
+        if (! take) return;
+        a = selA;
+        b = irk::slice (*take, selA, std::min (selB, take->size()));
+    }
+    if (b.size() < 64) return;
+    irk::detail::fadeEdges (b, (size_t) (0.004 * takeSr), (size_t) (0.008 * takeSr));
+    const float pk = irk::detail::peakOf (b);
+    if (pk > 1e-6f) for (size_t i = 0; i < b.size(); ++i) { b.l[i] *= 0.9f / pk; b.r[i] *= 0.9f / pk; }
+    {
+        const juce::ScopedLock sl (outLock);
+        pieceBuf = std::move (b);
+        pieceFrom = a;
+        piecePos = 0;
+    }
+    previewing = false;
+    piecePlaying = true;
+}
+
+// ------------------------------------------------------------------------------------------------
+// Undo / redo: a light snapshot (parameter values + selection + preset number) per burst of changes
+// ------------------------------------------------------------------------------------------------
+void IrkRiserAudioProcessor::rebuildMirror()
+{
+    mirror.assign (plist.size(), 0.f);
+    for (size_t i = 0; i < plist.size(); ++i) mirror[i] = plist[i]->getValue();
+}
+
+IrkRiserAudioProcessor::UndoState IrkRiserAudioProcessor::captureMirror()
+{
+    UndoState u;
+    u.vals = mirror;
+    juce::ScopedLock sl (dataLock);
+    u.selA = selA; u.selB = selB; u.extras = extras; u.preset = currentPreset;
+    return u;
+}
+
+IrkRiserAudioProcessor::UndoState IrkRiserAudioProcessor::captureLive()
+{
+    UndoState u;
+    u.vals.resize (plist.size());
+    for (size_t i = 0; i < plist.size(); ++i) u.vals[i] = plist[i]->getValue();
+    juce::ScopedLock sl (dataLock);
+    u.selA = selA; u.selB = selB; u.extras = extras; u.preset = currentPreset;
+    return u;
+}
+
+void IrkRiserAudioProcessor::beginUndoBurst()
+{
+    if (restoring || ! juce::MessageManager::getInstance()->isThisTheMessageThread()) return;
+    const auto now = juce::Time::getMillisecondCounter();
+    if (now - lastChangeMs > 600 || undoStack.empty())
+    {
+        undoStack.push_back (captureMirror());
+        if (undoStack.size() > 80) undoStack.erase (undoStack.begin());
+    }
+    redoStack.clear();
+    lastChangeMs = now;
+}
+
+void IrkRiserAudioProcessor::noteParam (const juce::String& id)
+{
+    auto it = paramIndex.find (id);
+    if (it == paramIndex.end()) return;
+    const int k = it->second;
+    if (! restoring && undoable (id)) beginUndoBurst();
+    // the mirror must hold the value from BEFORE the next change, so it is refreshed after the burst check
+    mirror[(size_t) k] = plist[(size_t) k]->getValue();
+}
+
+void IrkRiserAudioProcessor::applyUndoState (const UndoState& u)
+{
+    restoring = true;
+    for (size_t i = 0; i < plist.size() && i < u.vals.size(); ++i)
+    {
+        if (! undoable (plist[i]->paramID)) continue;
+        if (std::abs (plist[i]->getValue() - u.vals[i]) < 1e-6f) continue;
+        plist[i]->beginChangeGesture(); plist[i]->setValueNotifyingHost (u.vals[i]); plist[i]->endChangeGesture();
+    }
+    {
+        juce::ScopedLock sl (dataLock);
+        if (take) { selA = std::min (u.selA, take->size()); selB = std::min (std::max (u.selB, selA + 1), take->size()); extras = u.extras; }
+        currentPreset = u.preset;
+        cursorUser = false;
+    }
+    rebuildMirror();
+    restoring = false;
+    lastChangeMs = 0;
+    autoPreview = false;
+    renderPending = true;
+    uiVersion++;
+}
+
+void IrkRiserAudioProcessor::undo()
+{
+    if (undoStack.empty()) return;
+    redoStack.push_back (captureLive());
+    const auto u = undoStack.back();
+    undoStack.pop_back();
+    applyUndoState (u);
+}
+
+void IrkRiserAudioProcessor::redo()
+{
+    if (redoStack.empty()) return;
+    undoStack.push_back (captureLive());
+    const auto u = redoStack.back();
+    redoStack.pop_back();
+    applyUndoState (u);
+}

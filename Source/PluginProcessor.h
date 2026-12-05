@@ -3,6 +3,7 @@
 #include <atomic>
 #include <memory>
 #include "dsp/IrkEngine.h"
+#include <map>
 
 namespace ids
 {
@@ -14,7 +15,8 @@ inline const juce::String mode { "mode" }, type { "type" }, length { "length" },
     reverse { "reverse" }, accel { "accel" }, revLevel { "revLevel" }, bpmAuto { "bpmAuto" }, bpm { "bpm" },
     monitor { "monitor" }, loop { "loop" }, drive { "drive" }, curve { "curve" }, hpRise { "hpRise" },
     endFade { "endFade" }, echoOn { "echoOn" }, echoMix { "echoMix" }, tremWave { "tremWave" }, tremShape { "tremShape" },
-    seqDens { "seqDens" }, seqSlices { "seqSlices" }, seqGate { "seqGate" }, seqSwing { "seqSwing" }, seqAccel { "seqAccel" }, seqSeed { "seqSeed" }, listen { "listen" };
+    seqDens { "seqDens" }, seqSlices { "seqSlices" }, seqGate { "seqGate" }, seqSwing { "seqSwing" }, seqAccel { "seqAccel" }, seqSeed { "seqSeed" }, listen { "listen" },
+    tremWhen { "tremWhen" }, lvFadeIn { "lvFadeIn" }, lvFadeOut { "lvFadeOut" }, panPat { "panPat" }, panWidth { "panWidth" }, panSpeed { "panSpeed" };
 }
 
 class IrkRiserAudioProcessor : public juce::AudioProcessor,
@@ -64,6 +66,16 @@ public:
     void startPreview();
     void stopPreview() { previewing = false; }
     void togglePlay();
+    // --- listen to the selected piece of the take on its own (no riser)
+    void playPiece();
+    bool isPiecePlaying() const { return piecePlaying.load(); }
+    long long piecePlaySample() const { return piecePlaying.load() ? (long long) (pieceFrom + piecePos.load()) : -1; }
+    // --- undo / redo of everything (knobs, presets, selection)
+    void beginUndoBurst();
+    void undo();
+    void redo();
+    bool canUndo() const { return ! undoStack.empty(); }
+    bool canRedo() const { return ! redoStack.empty(); }
     bool presetInCats (int idx, const std::vector<juce::String>& cats) const;
     void stepInGroup (const std::vector<juce::String>& cats, int delta);   // quick style boxes: < > inside a family of presets
     double getHostBpm() const { return hostBpm.load(); }
@@ -116,9 +128,30 @@ private:
     void parameterChanged (const juce::String& id, float) override
     {
         // the pump is applied live while playing, so moving its controls never needs a re-render
-        if (id == ids::tremOn || id == ids::tremRate || id == ids::tremDepth || id == ids::tremAccel || id == ids::tremWave || id == ids::tremShape) return;
+        noteParam (id);
+        if (id == ids::tremOn || id == ids::tremRate || id == ids::tremDepth || id == ids::tremAccel || id == ids::tremWave || id == ids::tremShape
+            || id == ids::tremWhen || id == ids::lvFadeIn || id == ids::lvFadeOut || id == ids::panPat || id == ids::panWidth || id == ids::panSpeed) return;
         renderPending = true;
     }
+    // ---- undo plumbing
+    struct UndoState { std::vector<float> vals; size_t selA = 0, selB = 0; std::vector<irk::Seg> extras; int preset = 0; };
+    std::vector<UndoState> undoStack, redoStack;
+    std::vector<juce::RangedAudioParameter*> plist;
+    std::vector<float> mirror;                       // normalised value of every parameter before the change being made
+    std::map<juce::String, int> paramIndex;
+    juce::uint32 lastChangeMs = 0;
+    bool restoring = false;
+    void noteParam (const juce::String& id);
+    UndoState captureLive();
+    UndoState captureMirror();
+    void applyUndoState (const UndoState&);
+    void rebuildMirror();
+    static bool undoable (const juce::String& id) { return id != ids::bpm && id != ids::bpmAuto; }
+    // ---- piece playback
+    irk::Buf pieceBuf;
+    std::atomic<bool> piecePlaying { false };
+    std::atomic<size_t> piecePos { 0 };
+    size_t pieceFrom = 0;
     irk::Params buildParams() const;
     float getf (const juce::String& id) const { return apvts.getRawParameterValue (id)->load(); }
     void setTake (irk::Buf&& b);

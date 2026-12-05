@@ -85,3 +85,11 @@ VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabr
 - Sugerencias de palabras en la toma mucho mas visibles.
 - Segunda categoria REVERSE renombrada a REVERSE 2.
 - BPM: ya no se desactiva la sincronizacion con el DAW por un clic accidental; el boton DAW muestra el BPM del DAW si esta apagado.
+
+## Novedades v1.0
+- ESCUCHAR TROZO (boton, doble clic o ESPACIO sobre la toma): oyes solo la seleccion, sin riser.
+- DESHACER / REHACER (Ctrl+Z / Ctrl+Y y botones), 80 pasos: perillas, presets y seleccion.
+- PUMP: ACELERAR bipolar (lento -> rapido o rapido -> lento, x2 a x16) + CUANDO (en que parte ocurre). Presets PUMP ACEL.
+- FADE IN / FADE OUT en vivo y PANEO automatico (7 recorridos, ancho y velocidad), incluidos al arrastrar al DAW.
+- Cuadro rapido y categoria TAPE STOP (9 presets); Gentle Tape Rise movido a TAPE.
+- Interruptor del PUMP destacado; ARRASTRAR AL DAW mas grande con espacio alrededor.

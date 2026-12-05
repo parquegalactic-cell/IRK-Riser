@@ -159,7 +159,7 @@ int main (int argc, char** argv)
     { // live pump gain must match the baked tremolo
         Params p; p.bpm = 110; p.tremOn = true; p.tremWave = 2; p.tremShape = 0.6f; p.tremDepth = 0.8f; p.tremAccel = 0.5f; p.tremRateBeats = 0.25;
         Buf b; b.resize ((size_t) (3 * sr)); for (size_t i = 0; i < b.size(); ++i) { b.l[i] = 1.f; b.r[i] = 1.f; }
-        detail::applyTremolo (b, p, sr);
+        applyTremolo (b, p, sr);
         const Pump pm = pumpOf (p);
         float maxd = 0; int bad = 0;
         for (size_t i = 0; i < b.size(); i += 7) { const float g = pumpGain (pm, (double) i, (double) b.size(), sr); maxd = std::max (maxd, std::fabs (g - b.l[i])); if (std::fabs (g - b.l[i]) > 0.5f) ++bad; }

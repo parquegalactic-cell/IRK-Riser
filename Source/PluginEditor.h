@@ -187,7 +187,10 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseMove (const juce::MouseEvent&) override;
-    void mouseExit (const juce::MouseEvent&) override { hoverX = -1.f; }
+    void mouseExit (const juce::MouseEvent&) override { hoverX = -1.f; hoverTake = false; }
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    bool hoverTake = false;                    // mouse is over the take lane (space bar then plays the piece)
+    juce::TextButton pieceBtn { "ESCUCHAR TROZO" };
 private:
     IrkRiserAudioProcessor& proc;
     IrkRiserAudioProcessor::UiSnapshot ui;
@@ -215,6 +218,16 @@ private:
 };
 
 // ---- pump / wave shape: live drawing of the curve. Drag = shape (left/right) and depth (up/down), right-click = pick a shape
+// where the riser sits between left and right over time (the curve of the pan automation)
+class PanView : public juce::Component
+{
+public:
+    explicit PanView (IrkRiserAudioProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+private:
+    IrkRiserAudioProcessor& proc;
+};
+
 class ShapeView : public juce::Component
 {
 public:
@@ -329,7 +342,10 @@ private:
 
     std::unique_ptr<Knob> kSeqDens, kSeqSlices, kSeqGate, kSeqSwing, kSeqAccel, kSeqSeed, kTremShape, kPitch, kCurve, kSweep, kHp, kNoise, kBuild, kDrive, kDriveS, kSize, kTone, kWidth, kTremDepth, kTremAccel,
         kPhaserMix, kChorusMix, kEchoMix, kLowCut, kLevel, kEndFade, kRepeats, kFade, kPan, kRevLevel;
-    std::unique_ptr<Knob> kLength;
+    std::unique_ptr<Knob> kLength, kTremWhen, kFadeIn, kFadeOut, kPanW, kPanS;
+    ArrowSelector panSel;
+    PanView panView;
+    juce::TextButton undoBtn { "DESHACER" }, redoBtn { "REHACER" };
 
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
@@ -342,7 +358,7 @@ private:
     juce::uint32 sizeDirtyAt = 0; int sizeDirtyW = 0;     // window size is saved only after it stays put (closing shrinks it)
     void commitSize();
     juce::String helpText;
-    static constexpr int W = 900, H = 1168, helpY = 1126;
+    static constexpr int W = 900, H = 1368, helpY = 1326;
     std::vector<std::unique_ptr<QuickStyle>> quick;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IrkRiserAudioProcessorEditor)

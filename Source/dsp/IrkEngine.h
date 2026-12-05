@@ -66,7 +66,11 @@ struct Params
     bool  tremOn = false;
     double tremRateBeats = 0.25;   // note length in beats
     float tremDepth = 0.5f;
-    float tremAccel = 0.f;         // 0..1  rate acceleration over the riser
+    float tremAccel = 0.f;         // -1..1  + = starts slow and speeds up, - = starts fast and slows down (up to x16)
+    float tremWhen = 0.5f;         // 0..1  when the speed change happens (0 = early, 1 = late)
+    float lvFadeIn = 0.f, lvFadeOut = 0.f;   // 0..1 fraction of the riser length
+    int   panPat = 0;              // 0 off, 1 L>R, 2 R>L, 3 sway, 4 sway accelerating, 5 sway slowing, 6 random smooth
+    float panWidth = 0.7f, panSpeed = 2.f;
     bool  tremExternal = false;    // pump is applied later (live, by the plugin) instead of baked in
     int   tremWave = 0;            // 0 wave, 1 triangle, 2 square, 3 pulse, 4 sidechain
     float tremShape = 0.35f;       // 0 = soft sine wave .. 1 = hard gate
@@ -569,21 +573,6 @@ inline float tremShaped (int wave, double ph, float shape)
     return std::tanh (k * w) / std::tanh (k);
 }
 
-inline void applyTremolo (Buf& b, const Params& p, double sr)
-{
-    const size_t n = b.size();
-    double phase = 0.0;
-    const double baseHz = (p.bpm / 60.0) / std::max (0.03125, p.tremRateBeats);
-    for (size_t i = 0; i < n; ++i)
-    {
-        const double x = (double) i / (double) n;
-        const double hz = baseHz * (1.0 + (double) p.tremAccel * 7.0 * x * x);
-        phase += hz / sr;
-        const float shaped = tremShaped (p.tremWave, phase - std::floor (phase), p.tremShape);
-        const float g = 1.f - p.tremDepth * 0.5f * (1.f - shaped);
-        b.l[i] *= g; b.r[i] *= g;
-    }
-}
 
 inline void applyHpRise (Buf& b, float amt, double sr)
 {
@@ -899,9 +888,13 @@ inline Buf genSeq (const Buf& s, Type t, const Params& p, double sr)
             out.resize (L);
             double pos = 0.0;
             const double k = 0.8 + 2.4 * (double) p.seqAccel;
+            const double st = 0.75 * (double) p.seqDens;            // where the brake starts (0 = at the beginning)
             for (size_t i = 0; i < L; ++i)
             {
-                const double x = (double) i / (double) L, rate = std::pow (1.0 - x, k);
+                const double xx = (double) i / (double) L;
+                const double x = xx <= st ? 0.0 : (xx - st) / (1.0 - st);
+                double rate = std::pow (1.0 - x, k);
+                rate *= 1.0 + 0.05 * (double) p.seqSwing * std::sin (6.2831853 * 5.5 * (double) i / sr) * (x > 0.0 ? 1.0 : 0.3);
                 out.l[i] = interp (base.l, pos); out.r[i] = interp (base.r, pos);
                 pos += rate;
                 const float g = (float) std::pow (1.0 - x, 0.35);
@@ -1040,7 +1033,7 @@ inline Buf accelSource (const Buf& s, const Params& p, double sr)
 inline Buf renderRiser (const Buf& s0, const Params& p, double sr)
 {
     if (isSeqType (p.type)) return detail::genSeq (s0, p.type, p, sr);
-    const Buf s = p.accel ? detail::accelSource (s0, p, sr) : s0;
+    const Buf& s = s0;
     const size_t len = (size_t) (std::max (0.05, p.lengthBeats * 60.0 / p.bpm) * sr);
     const size_t Lb = detail::baseLengthFor (len, p.pitchRise, p.pitchCurve);
     Buf base;
@@ -1061,7 +1054,15 @@ inline Buf renderRiser (const Buf& s0, const Params& p, double sr)
 struct RenderInfo { size_t takeStart = 0, takeLen = 0; };
 
 // ---- pump (tremolo) as a stateless gain curve, so it can be applied live while previewing and drawn by the UI
-struct Pump { bool on = false; int wave = 0; float shape = 0.35f, depth = 0.5f, accel = 0.f; double baseHz = 1.0; };
+struct Pump
+{
+    bool on = false; int wave = 0; float shape = 0.35f, depth = 0.5f, accel = 0.f, when = 0.5f; double baseHz = 1.0;
+    float fadeIn = 0.f, fadeOut = 0.f;
+    int panPat = 0; float panWidth = 0.7f, panSpeed = 2.f;
+    float cum[257] {};                 // integral of the speed curve (lets the pump phase be computed per sample, statelessly)
+    double endMult = 1.0;
+    bool active() const { return on || fadeIn > 0.002f || fadeOut > 0.002f; }
+};
 
 inline Pump pumpOf (const Params& p)
 {
@@ -1069,16 +1070,95 @@ inline Pump pumpOf (const Params& p)
     q.on = p.tremOn; q.wave = p.tremWave; q.shape = p.tremShape; q.depth = p.tremDepth; q.accel = p.tremAccel;
     if (p.mode == Mode::Riser && p.type == Type::GatedPulse && ! p.tremOn) { q.on = true; q.depth = std::max (0.85f, p.tremDepth); q.accel = std::max (0.6f, p.tremAccel); }
     q.baseHz = (p.bpm / 60.0) / std::max (0.03125, p.tremRateBeats);
+    q.when = p.tremWhen; q.fadeIn = p.lvFadeIn; q.fadeOut = p.lvFadeOut;
+    q.panPat = p.panPat; q.panWidth = p.panWidth; q.panSpeed = p.panSpeed;
+    const double a = (double) q.accel;
+    q.cum[0] = 0.f; q.endMult = 1.0;
+    if (std::fabs (a) > 1e-4)
+    {
+        const double R = std::pow (2.0, std::fabs (a) * 4.0), gam = std::pow (2.0, ((double) q.when - 0.5) * 4.0);
+        auto rate = [&] (double x) { const double w = std::pow (x, gam); return std::pow (R, a > 0 ? w : 1.0 - w); };
+        double acc = 0.0, prev = rate (0.0);
+        for (int k = 1; k <= 256; ++k)
+        {
+            const double r = rate ((double) k / 256.0);
+            acc += 0.5 * (prev + r) / 256.0; prev = r;
+            q.cum[k] = (float) acc;
+        }
+        q.endMult = a > 0 ? R : 1.0;
+    }
     return q;
+}
+
+inline double pumpPhase (const Pump& q, double i, double L, double sr)
+{
+    if (std::fabs (q.accel) < 1e-4) return q.baseHz * i / sr;
+    const double Ls = std::max (1.0, L);
+    const double u = std::min (1.0, i / Ls) * 256.0;
+    const int k = std::min (255, (int) u);
+    const double C = q.cum[k] + (q.cum[k + 1] - q.cum[k]) * (u - k);
+    double ph = q.baseHz * (Ls / sr) * C;
+    if (i > Ls) ph += q.baseHz * q.endMult * (i - Ls) / sr;
+    return ph;
 }
 
 // i = sample index inside the riser, L = riser length in samples
 inline float pumpGain (const Pump& q, double i, double L, double sr)
 {
-    if (! q.on) return 1.f;
-    const double ph = q.baseHz * (i + 7.0 * q.accel * i * i * i / (3.0 * std::max (1.0, L) * std::max (1.0, L))) / sr;
-    const float s = detail::tremShaped (q.wave, ph - std::floor (ph), q.shape);
-    return 1.f - q.depth * 0.5f * (1.f - s);
+    float g = 1.f;
+    if (q.on)
+    {
+        const double ph = pumpPhase (q, i, L, sr);
+        const float s = detail::tremShaped (q.wave, ph - std::floor (ph), q.shape);
+        g = 1.f - q.depth * 0.5f * (1.f - s);
+    }
+    const double u = std::clamp (i / std::max (1.0, L), 0.0, 1.0);
+    auto sm = [] (double x) { x = std::clamp (x, 0.0, 1.0); return (float) (x * x * (3.0 - 2.0 * x)); };
+    if (q.fadeIn > 0.002f && u < (double) q.fadeIn) g *= sm (u / (double) q.fadeIn);
+    if (q.fadeOut > 0.002f && u > 1.0 - (double) q.fadeOut) g *= sm ((1.0 - u) / (double) q.fadeOut);
+    return g;
+}
+
+// stereo position of the riser at sample i (-1 left .. +1 right); smooth so it feels like it travels
+inline float panPos (const Pump& q, double i, double L)
+{
+    if (q.panPat <= 0) return 0.f;
+    const double u = std::clamp (i / std::max (1.0, L), 0.0, 1.0), N = (double) q.panSpeed;
+    auto sm = [] (double x) { return x * x * (3.0 - 2.0 * x); };
+    double p = 0.0;
+    switch (q.panPat)
+    {
+        case 1: p = -1.0 + 2.0 * sm (u); break;
+        case 2: p = 1.0 - 2.0 * sm (u); break;
+        case 3: p = std::sin (6.283185307 * N * u); break;
+        case 4: p = std::sin (6.283185307 * N * 2.0 * u * u); break;
+        case 5: p = std::sin (6.283185307 * N * 2.0 * (1.0 - (1.0 - u) * (1.0 - u))); break;
+        default:
+        {
+            auto h = [] (long k) { const double v = std::sin ((double) k * 12.9898 + 4.1414) * 43758.5453; return 2.0 * (v - std::floor (v)) - 1.0; };
+            const double x = u * N * 2.0; const long k = (long) std::floor (x);
+            p = h (k) + (h (k + 1) - h (k)) * sm (x - (double) k);
+            break;
+        }
+    }
+    return (float) std::clamp (p * (double) q.panWidth, -1.0, 1.0);
+}
+
+inline void panGains (float pos, float& gl, float& gr)
+{
+    const float th = (pos + 1.f) * 0.78539816f;
+    gl = 1.41421356f * std::cos (th); gr = 1.41421356f * std::sin (th);
+}
+
+inline void applyTremolo (Buf& b, const Params& p, double sr)
+{
+    const Pump q = pumpOf (p);
+    const double L = (double) b.size();
+    for (size_t i = 0; i < b.size(); ++i)
+    {
+        const float g = pumpGain (q, (double) i, L, sr);
+        b.l[i] *= g; b.r[i] *= g;
+    }
 }
 
 // Full pipeline: take + selection -> finished stereo riser / stutter.
@@ -1110,7 +1190,7 @@ inline Buf render (const Buf& take, size_t selA, size_t selB, const Params& p, d
     {   // the gate is the character of this type
         q.tremOn = true; q.tremDepth = std::max (0.85f, p.tremDepth); q.tremAccel = std::max (0.6f, p.tremAccel);
     }
-    if (q.tremOn && ! p.tremExternal) detail::applyTremolo (out, q, sr);
+    if (q.tremOn && ! p.tremExternal) applyTremolo (out, q, sr);
     detail::applyDrive (out, p.drive);
 
     if (p.mode == Mode::Riser && p.dryAtEnd)
