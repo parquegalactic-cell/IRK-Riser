@@ -49,6 +49,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     pct (ids::width, "Width", 1.f, 2.f);
     pct (ids::build, "Build", 0.5f);
     layout.add (std::make_unique<Bool> (pid (ids::dryEnd), "With Take", true));
+    layout.add (std::make_unique<Bool> (pid (ids::fit), "Fit To Bar", true));
     layout.add (std::make_unique<Choice> (pid (ids::listen), "Listen", SA ({ "Solo riser", "Riser + palabra", "Toda la toma" }), 2));
     layout.add (std::make_unique<Float> (pid (ids::pitch), "Pitch Rise", R (0.f, 24.f, 0.1f), 0.f));
     layout.add (std::make_unique<Float> (pid (ids::curve), "Pitch Curve", R (0.f, 1.f, 0.001f), 0.5f));
@@ -164,6 +165,19 @@ void IrkRiserAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     if (capturing.load())
     {
         size_t pos = capPos.load();
+        if (pos == 0 && capGetPpq.exchange (false))
+        {
+            capPpqTmp = -1e9;
+            if (auto* ph = getPlayHead())
+                if (auto ps = ph->getPosition())
+                {
+                    if (auto pq = ps->getPpqPosition()) capPpqTmp = *pq;
+                    capBpmTmp = ps->getBpm().hasValue() ? *ps->getBpm() : (double) effBpm.load();
+                    capBpbTmp = 4.0;
+                    if (auto ts = ps->getTimeSignature()) capBpbTmp = ts->numerator * 4.0 / std::max (1, ts->denominator);
+                    if (! ps->getIsPlaying()) capPpqTmp = -1e9;       // stopped transport: position means nothing
+                }
+        }
         const float* inL = buffer.getReadPointer (0);
         const float* inR = buffer.getReadPointer (nch > 1 ? 1 : 0);
         for (int i = 0; i < n; ++i)
@@ -317,6 +331,7 @@ void IrkRiserAudioProcessor::startCapture()
 {
     previewing = false;
     capPos = 0;
+    capGetPpq = true;
     capturing = true;
     uiVersion++;
 }
@@ -355,6 +370,7 @@ void IrkRiserAudioProcessor::setTake (irk::Buf&& b)
         words = std::move (words2);
         selA = sel.a; selB = sel.b;
         extras.clear();
+        beat0 = -1e9; dropBar = -1;
         cursorUser = false;
         takeMin = std::move (mn); takeMax = std::move (mx);
         takeSr = sr;
@@ -485,6 +501,7 @@ void IrkRiserAudioProcessor::doAnalyze()
     std::copy (capL.begin(), capL.begin() + (long) len, b.l.begin());
     std::copy (capR.begin(), capR.begin() + (long) len, b.r.begin());
     setTake (std::move (b));
+    beat0 = capPpqTmp; beatBpm = capBpmTmp; beatBpb = capBpbTmp;
 }
 
 static std::vector<float> envOf (const irk::Buf& b, size_t start, size_t total, bool timeline)
@@ -529,7 +546,25 @@ void IrkRiserAudioProcessor::doRender()
     if (ctxOn) for (auto& e : ex) segs.push_back (e);
 
     std::vector<irk::Buf> risers;
-    for (auto& sg : segs) { auto r = irk::render (*t, sg.a, sg.b, p, takeSr); if (! r.empty()) risers.push_back (std::move (r)); }
+    const bool fitOn = riserMode && getf (ids::fit) > 0.5f && beat0.load() > -1e8;
+    dropBar = -1;
+    for (size_t si = 0; si < segs.size(); ++si)
+    {
+        auto& sg = segs[si];
+        irk::Params ps = p;
+        if (fitOn)
+        {
+            const double bpb = std::max (1.0, beatBpb.load());
+            const double wordBeat = beat0.load() + (double) sg.a / takeSr * beatBpm.load() / 60.0;
+            double startBar = std::floor ((wordBeat - p.lengthBeats) / bpb + 0.5) * bpb;
+            double L = wordBeat - startBar;
+            while (L < 1.0) { startBar -= bpb; L = wordBeat - startBar; }
+            ps.lengthBeats = L;
+            if (si == 0) { dropBar = (int) std::floor (startBar / bpb + 1e-6) + 1; dropBeat = (float) (startBar - std::floor (startBar / bpb + 1e-6) * bpb) + 1.f; }
+        }
+        auto r = irk::render (*t, sg.a, sg.b, ps, takeSr);
+        if (! r.empty()) risers.push_back (std::move (r));
+    }
     if (risers.empty()) return;
 
     irk::Buf tb;
@@ -735,7 +770,7 @@ void IrkRiserAudioProcessor::resetSoundParams()
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
         {
             const auto& id = rp->paramID;
-            if (id == ids::bpm || id == ids::bpmAuto || id == ids::monitor || id == ids::loop || id == ids::listen) continue;
+            if (id == ids::bpm || id == ids::bpmAuto || id == ids::monitor || id == ids::loop || id == ids::listen || id == ids::fit) continue;
             rp->beginChangeGesture();
             rp->setValueNotifyingHost (rp->getDefaultValue());
             rp->endChangeGesture();
@@ -946,6 +981,12 @@ void IrkRiserAudioProcessor::getStateInformation (juce::MemoryBlock& dest)
         tv.setProperty ("selA", (juce::int64) (a - start), nullptr);
         tv.setProperty ("selB", (juce::int64) (std::min (b, end) - start), nullptr);
         tv.setProperty ("pcm", juce::var (pcm), nullptr);
+        if (beat0.load() > -1e8)
+        {
+            tv.setProperty ("beat0", beat0.load() + (double) start / takeSr * beatBpm.load() / 60.0, nullptr);
+            tv.setProperty ("beatBpm", beatBpm.load(), nullptr);
+            tv.setProperty ("beatBpb", beatBpb.load(), nullptr);
+        }
         state.addChild (tv, -1, nullptr);
     }
     juce::MemoryOutputStream mos (dest, false);
@@ -959,9 +1000,10 @@ void IrkRiserAudioProcessor::setStateInformation (const void* data, int size)
     auto tv = vt.getChildWithName ("TAKE");
     irk::Buf nb;
     size_t a = 0, b = 0;
-    double bufSr = sr;
+    double bufSr = sr, rb0 = -1e9, rbBpm = 120.0, rbBpb = 4.0;
     if (tv.isValid())
     {
+        rb0 = (double) tv.getProperty ("beat0", -1e9); rbBpm = (double) tv.getProperty ("beatBpm", 120.0); rbBpb = (double) tv.getProperty ("beatBpb", 4.0);
         if (auto* mb = tv.getProperty ("pcm").getBinaryData())
         {
             const size_t frames = mb->getSize() / (2 * sizeof (juce::int16));
@@ -989,6 +1031,7 @@ void IrkRiserAudioProcessor::setStateInformation (const void* data, int size)
             a = (size_t) ((double) a * ratio); b = (size_t) ((double) b * ratio);
         }
         setTake (std::move (nb));
+        beat0 = rb0; beatBpm = rbBpm; beatBpb = rbBpb;
         if (b > a) setSelection (a, b);
     }
     renderPending = true;

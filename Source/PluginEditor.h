@@ -68,6 +68,21 @@ private:
     std::unique_ptr<juce::ParameterAttachment> att;
 };
 
+class TabStrip : public juce::Component
+{
+public:
+    juce::StringArray labels;
+    int index = 0;
+    std::function<void (int)> onChange;
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const int n = std::max (1, labels.size());
+        const int i = juce::jlimit (0, n - 1, (int) (e.position.x / ((float) getWidth() / (float) n)));
+        if (i != index) { index = i; if (onChange) onChange (i); repaint(); }
+    }
+};
+
 class ArrowSelector : public juce::Component
 {
 public:
@@ -194,9 +209,9 @@ public:
 private:
     IrkRiserAudioProcessor& proc;
     IrkRiserAudioProcessor::UiSnapshot ui;
-    juce::Rectangle<float> takeLane() const { return { 10.f, 26.f, (float) getWidth() - 20.f, 64.f }; }
-    juce::Rectangle<float> outLane() const { return { 10.f, 112.f, (float) getWidth() - 20.f, 64.f }; }
-    juce::Rectangle<float> riserLane() const { return { 10.f, 198.f, (float) getWidth() - 20.f, (float) getHeight() - 208.f }; }
+    juce::Rectangle<float> takeLane() const { return { 10.f, 26.f, (float) getWidth() - 20.f, 54.f }; }
+    juce::Rectangle<float> outLane() const { return { 10.f, 98.f, (float) getWidth() - 20.f, 54.f }; }
+    juce::Rectangle<float> riserLane() const { return { 10.f, 172.f, (float) getWidth() - 20.f, (float) getHeight() - 182.f }; }
     float sampleToX (size_t s) const;
     size_t xToSample (float x) const;
     // zoom of the take lane (domain = take samples + the 'pre' lead-in, same units as sampleToX)
@@ -346,6 +361,11 @@ private:
     ArrowSelector panSel;
     PanView panView;
     juce::TextButton undoBtn { "DESHACER" }, redoBtn { "REHACER" };
+    TabStrip tabs;
+    int curTab = 0;
+    juce::ToggleButton fitBtn { "ENCAJAR AL COMPAS" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> aFit;
+    void updateVisibility();
 
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
@@ -358,7 +378,7 @@ private:
     juce::uint32 sizeDirtyAt = 0; int sizeDirtyW = 0;     // window size is saved only after it stays put (closing shrinks it)
     void commitSize();
     juce::String helpText;
-    static constexpr int W = 900, H = 1368, helpY = 1326;
+    static constexpr int W = 900, H = 972, helpY = 930;
     std::vector<std::unique_ptr<QuickStyle>> quick;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IrkRiserAudioProcessorEditor)

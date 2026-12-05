@@ -13,7 +13,7 @@
 ║        ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀        ║
 ║                                                                            ║
 ║         I R K   R I S E R   ·   R I S E R S   Y   S T U T T E R S          ║
-║          VST3 para FL Studio  ·  Windows 64 bits  ·  versión 1.0           ║
+║          VST3 para FL Studio  ·  Windows 64 bits  ·  versión 1.1           ║
 ║                                                                            ║
 ╚════════════════════════════════════════════════════════════════════════════╝
 
@@ -120,6 +120,11 @@
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
 ┃  ★  ACTUALIZACIONES  (la más nueva primero)                               ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+
+NOVEDADES v1.1
+- NUEVO: ENCAJAR AL COMPÁS. Si grabas tu toma con el plugin mientras el DAW reproduce, el riser ajusta su largo para que, al soltarlo al INICIO del compás que te indica el botón ARRASTRAR AL DAW, termine justo en tu palabra. Se puede apagar.
+- Presets rápidos nuevos: cada cuadro (Riser normal, Pump, Stutter build, Gated, Stutters, Tape stop) trae un set curado donde el primero es el mejor y los siguientes cambian de verdad: más cortos, más largos, más rápidos, con combinaciones.
+- Diseño más compacto: perillas y textos mucho más grandes, organizados en pestañas (SONIDO, PUMP, RISER, MOVIMIENTO, EFECTOS, SALIDA). El flujo es el mismo: grabar y arrastrar al DAW.
 
 NOVEDADES v1.0
 - NUEVO: ESCUCHAR TROZO. Oyes solo la parte que seleccionaste de tu toma, sin riser: botón, doble clic sobre la toma, o ESPACIO con el mouse encima de la toma.

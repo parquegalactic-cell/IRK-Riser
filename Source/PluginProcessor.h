@@ -15,7 +15,7 @@ inline const juce::String mode { "mode" }, type { "type" }, length { "length" },
     reverse { "reverse" }, accel { "accel" }, revLevel { "revLevel" }, bpmAuto { "bpmAuto" }, bpm { "bpm" },
     monitor { "monitor" }, loop { "loop" }, drive { "drive" }, curve { "curve" }, hpRise { "hpRise" },
     endFade { "endFade" }, echoOn { "echoOn" }, echoMix { "echoMix" }, tremWave { "tremWave" }, tremShape { "tremShape" },
-    seqDens { "seqDens" }, seqSlices { "seqSlices" }, seqGate { "seqGate" }, seqSwing { "seqSwing" }, seqAccel { "seqAccel" }, seqSeed { "seqSeed" }, listen { "listen" },
+    seqDens { "seqDens" }, seqSlices { "seqSlices" }, seqGate { "seqGate" }, seqSwing { "seqSwing" }, seqAccel { "seqAccel" }, seqSeed { "seqSeed" }, listen { "listen" }, fit { "fit" },
     tremWhen { "tremWhen" }, lvFadeIn { "lvFadeIn" }, lvFadeOut { "lvFadeOut" }, panPat { "panPat" }, panWidth { "panWidth" }, panSpeed { "panSpeed" };
 }
 
@@ -79,6 +79,8 @@ public:
     bool presetInCats (int idx, const std::vector<juce::String>& cats) const;
     void stepInGroup (const std::vector<juce::String>& cats, int delta);   // quick style boxes: < > inside a family of presets
     double getHostBpm() const { return hostBpm.load(); }
+    int getDropBar() const { return dropBar.load(); }
+    float getDropBeat() const { return dropBeat.load(); }
     void selectType (int t);                         // choosing a riser type starts from a clean sound
     void resetSelection();                           // back to the word the plugin picked by itself
     void onModeChanged (bool stutter);               // riser <-> stutter: jump to a preset of that mode
@@ -179,6 +181,12 @@ private:
     // capture buffers (audio thread writes, worker reads once capturing==false)
     std::vector<float> capL, capR;
     std::atomic<size_t> capPos { 0 };
+    // position of the take inside the host project (for fitting risers to the bar grid)
+    std::atomic<bool> capGetPpq { false };
+    double capPpqTmp = -1e9, capBpmTmp = 120.0, capBpbTmp = 4.0;
+    std::atomic<double> beat0 { -1e9 }, beatBpm { 120.0 }, beatBpb { 4.0 };
+    std::atomic<int> dropBar { -1 };
+    std::atomic<float> dropBeat { 1.f };
     std::atomic<bool> autoPreview { false };
     std::atomic<bool> capturing { false }, analysisPending { false }, renderPending { false }, rendering { false };
 
