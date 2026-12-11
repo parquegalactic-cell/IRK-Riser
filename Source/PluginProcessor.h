@@ -16,7 +16,7 @@ inline const juce::String mode { "mode" }, type { "type" }, length { "length" },
     monitor { "monitor" }, loop { "loop" }, drive { "drive" }, curve { "curve" }, hpRise { "hpRise" },
     endFade { "endFade" }, echoOn { "echoOn" }, echoMix { "echoMix" }, tremWave { "tremWave" }, tremShape { "tremShape" },
     seqDens { "seqDens" }, seqSlices { "seqSlices" }, seqGate { "seqGate" }, seqSwing { "seqSwing" }, seqAccel { "seqAccel" }, seqSeed { "seqSeed" }, chopN { "chopN" }, chopSemis { "chopSemis" }, chopGlide { "chopGlide" }, chopShrink { "chopShrink" }, chopScale { "chopScale" }, chopJitter { "chopJitter" }, chopChaos { "chopChaos" }, chopRatchet { "chopRatchet" }, chopRests { "chopRests" }, chopSliceVar { "chopSliceVar" }, chopZig { "chopZig" }, listen { "listen" }, fit { "fit" },
-    tremWhen { "tremWhen" }, lvFadeIn { "lvFadeIn" }, lvFadeOut { "lvFadeOut" }, panPat { "panPat" }, panWidth { "panWidth" }, panSpeed { "panSpeed" };
+    tremWhen { "tremWhen" }, lvFadeIn { "lvFadeIn" }, lvFadeOut { "lvFadeOut" }, panPat { "panPat" }, panWidth { "panWidth" }, panSpeed { "panSpeed" }, outPan { "outPan" };
 }
 
 class IrkRiserAudioProcessor : public juce::AudioProcessor,
@@ -145,7 +145,7 @@ private:
         // the pump is applied live while playing, so moving its controls never needs a re-render
         noteParam (id);
         if (id == ids::tremOn || id == ids::tremRate || id == ids::tremDepth || id == ids::tremAccel || id == ids::tremWave || id == ids::tremShape
-            || id == ids::tremWhen || id == ids::lvFadeIn || id == ids::lvFadeOut || id == ids::panPat || id == ids::panWidth || id == ids::panSpeed) return;
+            || id == ids::tremWhen || id == ids::lvFadeIn || id == ids::lvFadeOut || id == ids::panPat || id == ids::panWidth || id == ids::panSpeed || id == ids::outPan) return;
         renderPending = true;
     }
     // ---- undo plumbing

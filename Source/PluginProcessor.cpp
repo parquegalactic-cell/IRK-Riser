@@ -69,6 +69,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     layout.add (std::make_unique<Choice> (pid (ids::panPat), "Pan Pattern",
         SA ({ "Apagado", "Izq > Der", "Der > Izq", U8 ("Vaivén"), U8 ("Vaivén acelerado"), U8 ("Vaivén frenado"), "Al azar suave" }), 0));
     pct (ids::panWidth, "Pan Width", 0.7f);
+    layout.add (std::make_unique<Float> (pid (ids::outPan), "Pan", R (-1.f, 1.f, 0.01f), 0.f));
     layout.add (std::make_unique<Float> (pid (ids::panSpeed), "Pan Speed", R (0.5f, 8.f, 0.01f), 2.f));
     layout.add (std::make_unique<Choice> (pid (ids::tremWave), "Pump Shape", SA ({ "Onda", U8 ("Triángulo"), "Cuadrada", "Pulso", "Sidechain" }), 0));
     pct (ids::tremShape, "Pump Hardness", 0.35f);
@@ -233,7 +234,7 @@ void IrkRiserAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                         const float g = irk::pumpGain (pump, (double) idx, (double) ly.len, sampleRate);
                         gSm[k] += (g - gSm[k]) * 0.08f;                 // tiny smoothing so live changes never click
                         float pl = 1.f, pr = 1.f;
-                        if (pump.panPat > 0) irk::panGains (irk::panPos (pump, (double) idx, (double) ly.len), pl, pr);
+                        if (pump.panActive()) irk::panGains (irk::panPos (pump, (double) idx, (double) ly.len), pl, pr);
                         l += ly.data.l[idx] * gSm[k] * pl; r += ly.data.r[idx] * gSm[k] * pr;
                     }
                     oL[i] += std::clamp (l, -1.f, 1.f);
@@ -303,6 +304,7 @@ irk::Pump IrkRiserAudioProcessor::livePump() const
     p.tremWave = juce::jlimit (0, 4, (int) getf (ids::tremWave)); p.tremShape = getf (ids::tremShape);
     p.tremWhen = getf (ids::tremWhen); p.lvFadeIn = getf (ids::lvFadeIn); p.lvFadeOut = getf (ids::lvFadeOut);
     p.panPat = juce::jlimit (0, 6, (int) getf (ids::panPat)); p.panWidth = getf (ids::panWidth); p.panSpeed = getf (ids::panSpeed);
+    p.outPan = getf (ids::outPan);
     return irk::pumpOf (p);
 }
 
@@ -731,14 +733,14 @@ bool IrkRiserAudioProcessor::exportWav (const juce::File& dest) const
     if (! copy.empty())
     {   // bake the pump in, keeping the loudness of the riser
         const irk::Pump pump = livePump();
-        if (pump.active() || pump.panPat > 0)
+        if (pump.active() || pump.panActive())
         {
             const float before = irk::detail::peakOf (copy);
             for (size_t i = 0; i < copy.size(); ++i)
             {
                 const float g = irk::pumpGain (pump, (double) i, (double) copy.size(), takeSr);
                 float pl = 1.f, pr = 1.f;
-                if (pump.panPat > 0) irk::panGains (irk::panPos (pump, (double) i, (double) copy.size()), pl, pr);
+                if (pump.panActive()) irk::panGains (irk::panPos (pump, (double) i, (double) copy.size()), pl, pr);
                 copy.l[i] *= g * pl; copy.r[i] *= g * pr;
             }
             const float after = irk::detail::peakOf (copy);
@@ -786,7 +788,7 @@ void IrkRiserAudioProcessor::resetSoundParams()
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
         {
             const auto& id = rp->paramID;
-            if (id == ids::bpm || id == ids::bpmAuto || id == ids::monitor || id == ids::loop || id == ids::listen || id == ids::fit) continue;
+            if (id == ids::bpm || id == ids::bpmAuto || id == ids::monitor || id == ids::loop || id == ids::listen || id == ids::fit || id == ids::outPan) continue;
             rp->beginChangeGesture();
             rp->setValueNotifyingHost (rp->getDefaultValue());
             rp->endChangeGesture();

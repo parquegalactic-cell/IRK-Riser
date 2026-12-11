@@ -86,6 +86,9 @@ VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabr
 - Segunda categoria REVERSE renombrada a REVERSE 2.
 - BPM: ya no se desactiva la sincronizacion con el DAW por un clic accidental; el boton DAW muestra el BPM del DAW si esta apagado.
 
+## Novedades v1.4
+- Perilla PANEO (estatico) visible en la pestana principal; SONIDO y PUMP apilados en una sola pestana; cuadros rapidos ordenados de basico a complejo.
+
 ## Novedades v1.3
 - Favoritos con corazon (guardan el sonido completo, persisten entre proyectos en %APPDATA%/IRK.STUDIOS/riser_favoritos.json) y apartado MIS FAVORITOS.
 - CORTES + PITCH: pestana JUEGO (ritmo libre, saltos, rebotes, silencios, trozos, zigzag, semilla).

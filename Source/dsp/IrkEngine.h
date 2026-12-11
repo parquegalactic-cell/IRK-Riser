@@ -70,6 +70,7 @@ struct Params
     float tremAccel = 0.f;         // -1..1  + = starts slow and speeds up, - = starts fast and slows down (up to x16)
     float tremWhen = 0.5f;         // 0..1  when the speed change happens (0 = early, 1 = late)
     float lvFadeIn = 0.f, lvFadeOut = 0.f;   // 0..1 fraction of the riser length
+    float outPan = 0.f;            // static stereo position of the riser, -1 left .. +1 right
     int   panPat = 0;              // 0 off, 1 L>R, 2 R>L, 3 sway, 4 sway accelerating, 5 sway slowing, 6 random smooth
     float panWidth = 0.7f, panSpeed = 2.f;
     bool  tremExternal = false;    // pump is applied later (live, by the plugin) instead of baked in
@@ -1192,10 +1193,11 @@ struct Pump
 {
     bool on = false; int wave = 0; float shape = 0.35f, depth = 0.5f, accel = 0.f, when = 0.5f; double baseHz = 1.0;
     float fadeIn = 0.f, fadeOut = 0.f;
-    int panPat = 0; float panWidth = 0.7f, panSpeed = 2.f;
+    int panPat = 0; float panWidth = 0.7f, panSpeed = 2.f, pan0 = 0.f;
     float cum[257] {};                 // integral of the speed curve (lets the pump phase be computed per sample, statelessly)
     double endMult = 1.0;
     bool active() const { return on || fadeIn > 0.002f || fadeOut > 0.002f; }
+    bool panActive() const { return panPat > 0 || std::fabs (pan0) > 0.01f; }
 };
 
 inline Pump pumpOf (const Params& p)
@@ -1205,7 +1207,7 @@ inline Pump pumpOf (const Params& p)
     if (p.mode == Mode::Riser && p.type == Type::GatedPulse && ! p.tremOn) { q.on = true; q.depth = std::max (0.85f, p.tremDepth); q.accel = std::max (0.6f, p.tremAccel); }
     q.baseHz = (p.bpm / 60.0) / std::max (0.03125, p.tremRateBeats);
     q.when = p.tremWhen; q.fadeIn = p.lvFadeIn; q.fadeOut = p.lvFadeOut;
-    q.panPat = p.panPat; q.panWidth = p.panWidth; q.panSpeed = p.panSpeed;
+    q.panPat = p.panPat; q.panWidth = p.panWidth; q.panSpeed = p.panSpeed; q.pan0 = p.outPan;
     const double a = (double) q.accel;
     q.cum[0] = 0.f; q.endMult = 1.0;
     if (std::fabs (a) > 1e-4)
@@ -1256,7 +1258,7 @@ inline float pumpGain (const Pump& q, double i, double L, double sr)
 // stereo position of the riser at sample i (-1 left .. +1 right); smooth so it feels like it travels
 inline float panPos (const Pump& q, double i, double L)
 {
-    if (q.panPat <= 0) return 0.f;
+    if (q.panPat <= 0) return std::clamp (q.pan0, -1.f, 1.f);
     const double u = std::clamp (i / std::max (1.0, L), 0.0, 1.0), N = (double) q.panSpeed;
     auto sm = [] (double x) { return x * x * (3.0 - 2.0 * x); };
     double p = 0.0;
@@ -1275,7 +1277,7 @@ inline float panPos (const Pump& q, double i, double L)
             break;
         }
     }
-    return (float) std::clamp (p * (double) q.panWidth, -1.0, 1.0);
+    return (float) std::clamp (p * (double) q.panWidth + (double) q.pan0, -1.0, 1.0);
 }
 
 inline void panGains (float pos, float& gl, float& gr)

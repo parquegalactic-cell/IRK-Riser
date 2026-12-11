@@ -72,6 +72,7 @@ class TabStrip : public juce::Component
 {
 public:
     juce::StringArray labels;
+    std::vector<int> tabIds;
     int index = 0;
     std::function<void (int)> onChange;
     void paint (juce::Graphics&) override;
@@ -79,7 +80,7 @@ public:
     {
         const int n = std::max (1, labels.size());
         const int i = juce::jlimit (0, n - 1, (int) (e.position.x / ((float) getWidth() / (float) n)));
-        if (i != index) { index = i; if (onChange) onChange (i); repaint(); }
+        if (i != index) { index = i; if (onChange) onChange (i < (int) tabIds.size() ? tabIds[(size_t) i] : i); repaint(); }
     }
 };
 
@@ -393,7 +394,7 @@ private:
         kPhaserMix, kChorusMix, kEchoMix, kLowCut, kLevel, kEndFade, kRepeats, kFade, kPan, kRevLevel;
     std::unique_ptr<Knob> kLength, kTremWhen, kFadeIn, kFadeOut, kPanW, kPanS;
     ArrowSelector panSel, chopScaleSel;
-    std::unique_ptr<Knob> kChopN, kChopSemis, kChopGlide, kChopShrink, kChopJit, kChopChaos, kChopRat, kChopRest, kChopSlice, kChopZig;
+    std::unique_ptr<Knob> kChopN, kChopSemis, kChopGlide, kPanSt, kChopShrink, kChopJit, kChopChaos, kChopRat, kChopRest, kChopSlice, kChopZig;
     bool lastChop = false;
     PanView panView;
     juce::TextButton undoBtn { "DESHACER" }, redoBtn { "REHACER" };
@@ -414,7 +415,7 @@ private:
     juce::uint32 sizeDirtyAt = 0; int sizeDirtyW = 0;     // window size is saved only after it stays put (closing shrinks it)
     void commitSize();
     juce::String helpText;
-    static constexpr int W = 900, H = 1010, helpY = 968;
+    static constexpr int W = 900, H = 1074, helpY = 1032;
     std::vector<std::unique_ptr<QuickStyle>> quick;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (IrkRiserAudioProcessorEditor)

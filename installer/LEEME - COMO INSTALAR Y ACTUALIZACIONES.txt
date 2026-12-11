@@ -13,7 +13,7 @@
 ║        ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀        ║
 ║                                                                            ║
 ║         I R K   R I S E R   ·   R I S E R S   Y   S T U T T E R S          ║
-║          VST3 para FL Studio  ·  Windows 64 bits  ·  versión 1.3           ║
+║          VST3 para FL Studio  ·  Windows 64 bits  ·  versión 1.4           ║
 ║                                                                            ║
 ╚════════════════════════════════════════════════════════════════════════════╝
 
@@ -120,6 +120,11 @@
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
 ┃  ★  ACTUALIZACIONES  (la más nueva primero)                               ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+
+NOVEDADES v1.4
+- NUEVO: perilla PANEO a la vista (izquierda / centro / derecha) para ubicar el riser en el estéreo. Doble clic = centro.
+- SONIDO y PUMP ahora están juntos, uno encima del otro, en la primera pestaña.
+- Cuadros rápidos reordenados de lo básico a lo complejo: RISER NORMAL y PUMP primero; PITCH SUBE y PITCH BAJA al final.
 
 NOVEDADES v1.3
 - NUEVO: FAVORITOS con corazón. Pulsa el corazón (arriba, junto al nombre del preset) y se guarda el sonido tal como lo dejaste, con todas tus perillas. Aparecen en el apartado rosado MIS FAVORITOS (< > para pasar de uno a otro, clic para ver la lista y quitarlos) y también en la lista de presets. Quedan guardados para todos tus proyectos. Si el sonido ya es favorito, el corazón se ve lleno y otro clic lo quita.

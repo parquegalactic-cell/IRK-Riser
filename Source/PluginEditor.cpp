@@ -1590,6 +1590,12 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
         U8 ("SWING: atrasa los pasos pares para darle un groove más suelto y humano."));
     kSeqAccel = std::make_unique<Knob> (A, ids::seqAccel, "ACELERA", fmtPct,
         U8 ("ACELERA: qué tan rápido se aceleran las repeticiones, los rolls o el freno de cinta. Alto = acelera casi al final de golpe."));
+    kPanSt = std::make_unique<Knob> (A, ids::outPan, "PANEO", [] (double v)
+        {
+            if (std::abs (v) < 0.02) return juce::String ("CENTRO");
+            return (v < 0 ? juce::String ("IZQ ") : juce::String ("DER ")) + juce::String (juce::roundToInt (std::abs (v) * 100));
+        },
+        U8 ("PANEO: dónde suena el riser en el estéreo. Izquierda, centro o derecha (doble clic = centro). Se mantiene al cambiar de preset. Para que el riser VIAJE de un lado a otro usa la pestaña MOVIMIENTO."));
     kChopN = std::make_unique<Knob> (A, ids::chopN, "REPETICIONES", [] (double v) { return juce::String (juce::roundToInt (v)) + "x"; },
         U8 ("REPETICIONES: cuántas veces se repite el pedacito de voz hasta llegar a tu palabra. Pocas = escalones grandes y claros, muchas = efecto metralleta."));
     kChopSemis = std::make_unique<Knob> (A, ids::chopSemis, "RECORRIDO", [] (double v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " st"; },
@@ -1676,7 +1682,7 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     for (auto* k : { kTremDepth.get(), kTremShape.get(), kTremAccel.get(), kTremWhen.get() }) k->onTouch = [this] { enablePump(); };
     waveSel.onTouch = rateSeg.onTouch = shapeView.onTouch = [this] { enablePump(); };
 
-    for (auto* k : { kChopJit.get(), kChopChaos.get(), kChopRat.get(), kChopRest.get(), kChopSlice.get(), kChopZig.get(), kChopN.get(), kChopSemis.get(), kChopGlide.get(), kChopShrink.get(), kSeqDens.get(), kSeqSlices.get(), kSeqGate.get(), kSeqSwing.get(), kSeqAccel.get(), kSeqSeed.get(), kTremShape.get(), kPitch.get(), kCurve.get(), kSweep.get(), kHp.get(), kNoise.get(), kBuild.get(), kDrive.get(), kDriveS.get(), kSize.get(),
+    for (auto* k : { kPanSt.get(), kChopJit.get(), kChopChaos.get(), kChopRat.get(), kChopRest.get(), kChopSlice.get(), kChopZig.get(), kChopN.get(), kChopSemis.get(), kChopGlide.get(), kChopShrink.get(), kSeqDens.get(), kSeqSlices.get(), kSeqGate.get(), kSeqSwing.get(), kSeqAccel.get(), kSeqSeed.get(), kTremShape.get(), kPitch.get(), kCurve.get(), kSweep.get(), kHp.get(), kNoise.get(), kBuild.get(), kDrive.get(), kDriveS.get(), kSize.get(),
                      kLength.get(), kTremWhen.get(), kFadeIn.get(), kFadeOut.get(), kPanW.get(), kPanS.get(), kTone.get(), kWidth.get(), kTremDepth.get(), kTremAccel.get(), kPhaserMix.get(), kChorusMix.get(), kEchoMix.get(),
                      kLowCut.get(), kLevel.get(), kEndFade.get(), kRepeats.get(), kFade.get(), kPan.get(), kRevLevel.get() })
         content.addAndMakeVisible (*k);
@@ -1704,7 +1710,8 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     tremBtn.setButtonText ("PUMP ACTIVO");
     fitBtn.setButtonText (U8 ("ENCAJAR AL COMPÁS"));
     content.addAndMakeVisible (tabs);
-    tabs.labels = juce::StringArray { "SONIDO", "PUMP", "RISER", "MOVIMIENTO", "EFECTOS", "SALIDA" };
+    tabs.labels = juce::StringArray { "SONIDO + PUMP", "RISER", "MOVIMIENTO", "EFECTOS", "SALIDA" };
+    tabs.tabIds = { 0, 2, 3, 4, 5 };
     tabs.onChange = [this] (int i) { curTab = i; updateVisibility(); };
     setHelp (tabs, U8 ("Pestañas: SONIDO (tamaño, tono, largo), PUMP (bombeo), RISER/STUTTER/PATRÓN (detalles), MOVIMIENTO (fade y paneo), EFECTOS y SALIDA."));
     tremBtn.getProperties().set ("prominent", true);
@@ -1763,14 +1770,15 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     {
         struct Q { const char* t; std::vector<juce::String> c; juce::uint32 col; int gl; };
         const Q qs[] = {
-            { "PITCH SUBE", { "TOP SUBE" }, 0xff7a3cff, 6 },
-            { "PITCH BAJA", { "TOP BAJA" }, 0xffb03cc8, 7 },
             { "RISER NORMAL",  { "TOP RISER" }, 0xff3a5bff, 0 },
             { "PUMP",          { "TOP PUMP" },              0xff1aa6d8, 1 },
             { "STUTTER BUILD", { "TOP BUILD" },                  0xff8a4dff, 2 },
             { "GATED",         { "TOP GATED" },                          0xff12a98a, 3 },
             { "STUTTERS",      { "TOP STUTTERS" },                       0xffe0407f, 4 },
-            { "TAPE STOP",     { "TOP TAPE STOP" },                      0xffd9811a, 5 } };
+            { "TAPE STOP",     { "TOP TAPE STOP" },                      0xffd9811a, 5 },
+            { "PITCH SUBE", { "TOP SUBE" }, 0xff7a3cff, 6 },
+            { "PITCH BAJA", { "TOP BAJA" }, 0xffb03cc8, 7 } 
+            };
         for (auto& q : qs)
         {
             quick.push_back (std::make_unique<QuickStyle> (proc, juce::String (q.t), q.c, juce::Colour (q.col), q.gl));
@@ -1779,7 +1787,7 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     }
 
     setResizable (true, true);
-    setResizeLimits (420, 472, 1700, 1908);
+    setResizeLimits (420, 502, 1700, 2029);
     getConstrainer()->setFixedAspectRatio ((double) W / (double) H);
     {   // open at a size that fits the screen (it can be shrunk much further by dragging the corner)
         float sc = 0.8f;
@@ -1881,9 +1889,9 @@ void IrkRiserAudioProcessorEditor::applyMode()
     lastStutter = st; lastSeq = sq; lastChop = ch;
     if (modeChanged && ! firstLayout) proc.onModeChanged (st);     // keep presets and mode in step (arrows stay in this mode)
     firstLayout = false;
-    if (ch && tabs.labels.size() == 6) tabs.labels.add ("JUEGO");
-    if (! ch && tabs.labels.size() == 7) { tabs.labels.remove (6); if (curTab == 6) curTab = 2; }
-    tabs.labels.set (2, st ? "STUTTER" : (ch ? "PITCH" : (sq ? "PATRON" : "RISER")));
+    if (ch && tabs.labels.size() == 5) { tabs.labels.add ("JUEGO"); tabs.tabIds.push_back (6); }
+    if (! ch && tabs.labels.size() == 6) { tabs.labels.remove (5); tabs.tabIds.pop_back(); if (curTab == 6) curTab = 2; }
+    tabs.labels.set (1, st ? "STUTTER" : (ch ? "PITCH" : (sq ? "PATRON" : "RISER")));
     updateVisibility();
     layoutControls();
     repaint();
@@ -1902,13 +1910,13 @@ void IrkRiserAudioProcessorEditor::updateVisibility()
     const bool st = lastStutter, sq = lastSeq;
     const int t = curTab;
     auto show = [] (std::initializer_list<juce::Component*> l, bool v) { for (auto* c : l) c->setVisible (v); };
-    // tab 0: sound
-    show ({ kSize.get(), kTone.get() }, t == 0);
+    // tab 0: sound (top) + pump (bottom), always together
+    show ({ kSize.get(), kTone.get(), kPanSt.get() }, t == 0);
     kBuild->setVisible (t == 0 && ! st && ! sq);
     kRevLevel->setVisible (t == 0 && (st || sq));
-    show ({ kLength.get(), &lengthSeg }, t == 0 && ! st);
-    // tab 1: pump
-    show ({ &shapeView, &waveSel, &tremBtn, &rateSeg, kTremDepth.get(), kTremShape.get(), kTremAccel.get(), kTremWhen.get() }, t == 1);
+    kLength->setVisible (false);
+    lengthSeg.setVisible (t == 0 && ! st);
+    show ({ &shapeView, &waveSel, &tremBtn, &rateSeg, kTremDepth.get(), kTremShape.get(), kTremAccel.get(), kTremWhen.get() }, t == 0);
     // tab 2: riser / stutter / sequencer details
     const bool ch = lastChop;
     show ({ kPitch.get() }, t == 2 && ! st && ! ch);
@@ -1931,8 +1939,9 @@ void IrkRiserAudioProcessorEditor::updateVisibility()
     typeSel.setVisible (! st);
     // help dots: one per tab
     for (auto& d : dots) d->setVisible (false);
-    dots[t == 0 ? 1 : t == 1 ? 0 : t == 2 ? (sq ? 5 : 2) : t == 3 ? 6 : t == 4 ? 3 : t == 5 ? 4 : 5]->setVisible (true);
-    tabs.index = t;
+    if (t == 0) { dots[1]->setVisible (true); dots[0]->setVisible (true); }
+    else dots[t == 1 ? 0 : t == 2 ? (sq ? 5 : 2) : t == 3 ? 6 : t == 4 ? 3 : t == 5 ? 4 : 5]->setVisible (true);
+    for (size_t k = 0; k < tabs.tabIds.size(); ++k) if (tabs.tabIds[k] == t) tabs.index = (int) k;
     layoutControls();
     repaint();
 }
@@ -1979,36 +1988,45 @@ void IrkRiserAudioProcessorEditor::layoutControls()
     favBar.setBounds (24, qy + 106, 852, 38);
     const int tabY = qy + 152, tabH = 34;
     tabs.setBounds (24, tabY, 852, tabH);
-    const int py = tabY + tabH, ph = 240;
-    juce::ignoreUnused (ph);
-    cards.push_back ({ "", { 24, py, 852, ph } });
-    const int x0 = 38, y0 = py + 14, kh = 156;
-    dots[0]->setBounds (24 + 852 - 30, py + 6, 20, 20);
+    const int py = tabY + tabH, ph = 304;
+    if (curTab != 0) cards.push_back ({ "", { 24, py, 852, ph } });
+    const int x0 = 38, y0 = py + 20, kh = 190;
     for (auto& d : dots) d->setBounds (24 + 852 - 30, py + 6, 20, 20);
 
-    // 0 SOUND
-    kSize->setBounds (x0, y0, 128, kh); kTone->setBounds (x0 + 134, y0, 128, kh);
-    kBuild->setBounds (x0 + 268, y0, 128, kh); kRevLevel->setBounds (x0 + 268, y0, 128, kh);
-    kLength->setBounds (x0 + 402, y0, 128, kh);
-    if (! st)
+    // ---- main tab: SONIDO on top of PUMP, both always in view
     {
-        captions.push_back ({ "LARGO  (compases)", 38, y0 + kh + 8, 200 });
-        lengthSeg.setBounds (38, y0 + kh + 26, 500, 34);
-        secsPos = { 330, y0 + kh + 10 };
-    }
-    else secsPos = { -999, -999 };
-    if (ch) { captions.push_back ({ "ESCALA DE LA SUBIDA", 580, y0 + 10, 270 }); }
-    chopScaleSel.setBounds (580, y0 + 34, 270, 34);
-    if (ch) reverseBtn.setBounds (580, y0 + 82, 200, 30);
+        const int ya = py + 8, yb = py + 154;
+        if (curTab == 0)
+        {
+            cards.push_back ({ "SONIDO", { 24, py + 4, 852, 142 } });
+            cards.push_back ({ "PUMP", { 24, py + 150, 852, 152 } });
+            dots[1]->setBounds (24 + 852 - 28, py + 8, 20, 20);
+            dots[0]->setBounds (24 + 852 - 28, py + 154, 20, 20);
+        }
+        const int mx = 52;
+        kSize->setBounds (mx, ya, 106, 134); kTone->setBounds (mx + 110, ya, 106, 134);
+        kBuild->setBounds (mx + 220, ya, 106, 134); kRevLevel->setBounds (mx + 220, ya, 106, 134);
+        kPanSt->setBounds (mx + 330, ya, 106, 134);
+        kLength->setBounds (0, 0, 1, 1);
+        if (! st)
+        {
+            if (curTab == 0) captions.push_back ({ "LARGO  (compases)", 504, ya + 2, 200 });
+            lengthSeg.setBounds (504, ya + 22, 360, 32);
+            secsPos = { 656, ya + 4 };
+        }
+        else secsPos = { -999, -999 };
+        if (ch && curTab == 0) captions.push_back ({ "ESCALA DE LA SUBIDA", 504, ya + 66, 270 });
+        chopScaleSel.setBounds (504, ya + 84, 170, 30);
+        if (ch) reverseBtn.setBounds (684, ya + 84, 170, 30);
 
-    // 1 PUMP
-    shapeView.setBounds (x0, y0, 200, 84);
-    waveSel.setBounds (x0, y0 + 90, 200, 30);
-    tremBtn.setBounds (x0, y0 + 126, 200, 34);
-    kTremDepth->setBounds (x0 + 220, y0, 128, kh);  kTremShape->setBounds (x0 + 220 + 150, y0, 128, kh);
-    kTremAccel->setBounds (x0 + 220 + 300, y0, 128, kh); kTremWhen->setBounds (x0 + 220 + 450, y0, 128, kh);
-    if (curTab == 1) { captions.push_back ({ "VELOCIDAD", 38, y0 + kh + 8, 140 }); rateSeg.setBounds (38, y0 + kh + 26, 800, 34); }
-    else rateSeg.setBounds (38, y0 + kh + 26, 800, 34);
+        shapeView.setBounds (mx, yb + 2, 130, 58);
+        waveSel.setBounds (mx, yb + 64, 130, 28);
+        tremBtn.setBounds (mx, yb + 96, 130, 36);
+        kTremDepth->setBounds (196, yb, 98, 138);  kTremShape->setBounds (296, yb, 98, 138);
+        kTremAccel->setBounds (396, yb, 98, 138);  kTremWhen->setBounds (496, yb, 98, 138);
+        if (curTab == 0) captions.push_back ({ "VELOCIDAD DEL PUMP", 606, yb + 4, 250 });
+        rateSeg.setBounds (606, yb + 24, 258, 34);
+    }
 
     // 2 RISER / STUTTER / PATTERN
     if (ch)
@@ -2084,8 +2102,13 @@ void IrkRiserAudioProcessorEditor::paint (juce::Graphics& g)
         g.setColour (stroke); g.drawRoundedRectangle (r.reduced (0.5f), 12.f, 1.2f);
         if (c.title.isNotEmpty())
         {
-            g.setColour (cyan); g.setFont (font (10.5f, true));
-            g.drawText (c.title, c.r.getX() + 14, c.r.getY() + 8, c.r.getWidth() - 20, 16, juce::Justification::centredLeft);
+            const auto sr = c.r.toFloat();
+            g.setColour (cyan.withAlpha (0.14f)); g.fillRoundedRectangle (sr.getX() + 3.f, sr.getY() + 3.f, 22.f, sr.getHeight() - 6.f, 9.f);
+            g.saveState();
+            g.addTransform (juce::AffineTransform::rotation (-juce::MathConstants<float>::halfPi, sr.getX() + 14.f, sr.getCentreY()));
+            g.setColour (juce::Colours::white); g.setFont (font (13.f, true));
+            g.drawText (c.title, (int) (sr.getX() + 14.f - sr.getHeight() * 0.5f), (int) (sr.getCentreY() - 9.f), (int) sr.getHeight(), 18, juce::Justification::centred);
+            g.restoreState();
         }
     }
     g.setFont (font (12.5f, true));
@@ -2111,7 +2134,7 @@ void IrkRiserAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFont (font (10.5f, true));
     g.drawFittedText (helpText, (int) hb.getX() + 22, (int) hb.getY(), 700, 30, juce::Justification::centredLeft, 2);
     g.setColour (dim); g.setFont (font (9.f, true));
-    g.drawText ("IRK RISER v1.3", (int) hb.getRight() - 120, (int) hb.getY(), 110, 30, juce::Justification::centredRight);
+    g.drawText ("IRK RISER v1.4", (int) hb.getRight() - 120, (int) hb.getY(), 110, 30, juce::Justification::centredRight);
 }
 
 void IrkRiserAudioProcessorEditor::timerCallback()
