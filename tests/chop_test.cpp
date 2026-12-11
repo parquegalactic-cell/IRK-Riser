@@ -39,6 +39,16 @@ int main()
     Buf o = render (take, 0, take.size(), p, sr);
     printf ("combo len %.3f (expect %.3f) peak %.2f\n", o.size() / sr, 4 * 60.0 / 130, detail::peakOf (o));
     if (std::fabs (o.size() / sr - 4 * 60.0 / 130) > 0.01) ++fails;
+    // juego: different seeds must give different patterns, same seed identical, length always exact
+    {
+        Params q; q.type = Type::ChopRise; q.bpm = 120; q.lengthBeats = 8; q.chopN = 14; q.chopSemis = 12.f; q.chopJitter = .6f; q.chopChaos = .6f; q.chopRatchet = .6f; q.chopRests = .5f; q.chopSliceVar = .7f; q.chopZig = .5f; q.reverbLevel = 0.f;
+        q.seqSeed = 3; Buf a = render (take, 0, take.size(), q, sr);
+        q.seqSeed = 3; Buf a2 = render (take, 0, take.size(), q, sr);
+        q.seqSeed = 9; Buf b = render (take, 0, take.size(), q, sr);
+        double d = 0, d2 = 0; for (size_t i = 0; i < std::min (a.size(), b.size()); ++i) { d += std::fabs (a.l[i] - b.l[i]); d2 += std::fabs (a.l[i] - a2.l[i]); }
+        printf ("juego: len %.3f diff(seed3,seed9)=%.1f diff(same)=%.1f peak %.2f\n", a.size() / sr, d, d2, detail::peakOf (a));
+        if (d < 50 || d2 > 1e-3 || std::fabs (a.size() / sr - 4.0) > 0.01 || detail::peakOf (a) > 4.f) ++fails;
+    }
     puts (fails ? "FAILED" : "CHOP OK");
     return fails;
 }

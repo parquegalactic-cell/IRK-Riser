@@ -105,6 +105,13 @@ struct Params
     float chopGlide = 0.f;         // 0 = every repeat on one note, 1 = every repeat glides into the next note
     float chopShrink = 0.5f;       // 0 = repeats keep their length, 1 = last repeat is 16x shorter than the first
     int   chopScale = 0;           // 0 free, 1 minor, 2 major, 3 fifths + octaves
+    // "juego": everything that makes the ladder less predictable (all 0 = the plain, regular ladder)
+    float chopJitter = 0.f;        // uneven timing between repeats
+    float chopChaos = 0.f;         // random pitch jumps around the ladder (some octave leaps)
+    float chopRatchet = 0.f;       // chance that a repeat splits into a fast 2-3 note burst
+    float chopRests = 0.f;         // chance that a repeat is dropped (breathing space)
+    float chopSliceVar = 0.f;      // every repeat takes a different part of the word (and some play backwards)
+    float chopZig = 0.f;           // pitch zig-zags up/down while still climbing overall
 
     uint32_t seed = 1;
 };
@@ -1052,56 +1059,97 @@ inline float snapSemis (float x, int scale)
 }
 
 // The classic build: a bit of the word repeats, the repeats get shorter, and the pitch climbs (or falls) with every repeat.
+// The "juego" parameters add human / unpredictable variation on top of the regular ladder.
 inline Buf genChopRise (const Buf& s, const Params& p, double sr)
 {
     const size_t L = (size_t) (std::max (0.05, p.lengthBeats * 60.0 / p.bpm) * sr);
     const int N = std::clamp (p.chopN, 2, 48);
-    const double rho = std::pow (2.0, -4.0 * (double) std::clamp (p.chopShrink, 0.f, 1.f));
+    Rng rng (p.seqSeed * 2654435761u + 17u);
+    auto cl = [] (float v) { return std::clamp (v, 0.f, 1.f); };
+    const float jit = cl (p.chopJitter), chaos = cl (p.chopChaos), rat = cl (p.chopRatchet), rest = cl (p.chopRests), sv = cl (p.chopSliceVar), zig = cl (p.chopZig);
+
+    // 1) intervals: geometric shrink, then uneven timing, renormalised so the ladder still ends exactly at L
+    const double rho = std::pow (2.0, -4.0 * (double) cl (p.chopShrink));
     const double r = std::pow (rho, 1.0 / (double) (N - 1));
-    double sum = 0, g = 1;
-    for (int i = 0; i < N; ++i) { sum += g; g *= r; }
-    const double I0 = (double) L / sum;
+    std::vector<double> ivs ((size_t) N);
+    double g = 1, sum = 0;
+    for (int i = 0; i < N; ++i)
+    {
+        double w = g * (1.0 + (double) jit * 0.75 * (double) rng.bi());
+        ivs[(size_t) i] = std::max (0.05, w);
+        sum += ivs[(size_t) i]; g *= r;
+    }
+    for (auto& v : ivs) v *= (double) L / sum;
+
+    // 2) pitch of every repeat
     const double gam = std::pow (2.0, ((double) p.pitchCurve - 0.5) * 3.0);
     std::vector<float> sem ((size_t) N + 1);
     for (int i = 0; i <= N; ++i)
     {
         const double u = std::min (1.0, (double) i / (double) (N - 1));
-        sem[(size_t) i] = snapSemis ((float) ((double) p.chopSemis * std::pow (u, gam)), p.chopScale);
+        float v = (float) ((double) p.chopSemis * std::pow (u, gam));
+        if (i > 0 && i < N)
+        {
+            v += chaos * 7.f * rng.bi();                                          // wander around the ladder
+            if (chaos > 0.45f && rng.uni() < 0.18f * chaos) v += rng.uni() < 0.5f ? 12.f : -12.f;   // occasional octave leap
+            v += zig * 5.f * ((i & 1) ? 1.f : -1.f);                              // zig-zag
+        }
+        sem[(size_t) i] = snapSemis (v, p.chopScale);
     }
+
     Buf out; out.resize (L);
-    double at = 0, iv = I0;
+    auto place = [&] (size_t a0, size_t outLen, float sa, float sb, float gain, int idx, bool rev, size_t srcOff, float u)
+    {
+        if (outLen < 32 || a0 >= L) return;
+        outLen = std::min (outLen, L - a0);
+        const double rateMax = std::pow (2.0, (double) std::max (sa, sb) / 12.0);
+        const size_t need = std::min<size_t> (s.size(), (size_t) std::ceil ((double) outLen * std::max (1.0, rateMax)) + 8);
+        const size_t off = std::min (srcOff, s.size() > need ? s.size() - need : 0);
+        Buf src = slice (s, off, off + need);
+        if (rev) src = reversed (src);
+        Buf hit; hit.resize (outLen);
+        double pos = 0; size_t n = 0;
+        for (; n < outLen; ++n)
+        {
+            if (pos >= (double) src.size() - 1.0) break;
+            hit.l[n] = interp (src.l, pos); hit.r[n] = interp (src.r, pos);
+            const double k = (double) n / (double) outLen;
+            pos += std::pow (2.0, ((double) sa + ((double) sb - (double) sa) * (double) p.chopGlide * k) / 12.0);
+        }
+        hit.l.resize (n); hit.r.resize (n);
+        fadeEdges (hit, (size_t) (0.0015 * sr), std::max<size_t> (32, std::min<size_t> (n / 4, (size_t) (0.012 * sr))));
+        const float gn = ((1.f - p.fadeIn) + p.fadeIn * std::pow (u, 1.3f)) * gain;
+        const float ps = (idx & 1) ? 1.f : -1.f;
+        const float ang = (0.5f + 0.5f * ps * p.pan) * kPi * 0.5f;
+        const float gl = std::cos (ang) * 1.4142f * gn, gr = std::sin (ang) * 1.4142f * gn;
+        for (size_t k = 0; k < n && a0 + k < L; ++k) { out.l[a0 + k] += hit.l[k] * gl; out.r[a0 + k] += hit.r[k] * gr; }
+    };
+
+    double at = 0;
     for (int i = 0; i < N; ++i)
     {
-        const size_t a0 = (size_t) at;
-        const size_t outLen = std::min<size_t> ((size_t) (iv * 0.97), L > a0 ? L - a0 : 0);
-        if (outLen > 32)
+        const double iv = ivs[(size_t) i];
+        const float u = (float) i / (float) (N - 1);
+        const bool protectedHit = i == 0 || i >= N - 2;                           // the start and the last repeats always play
+        const bool skip = ! protectedHit && rng.uni() < 0.45f * rest;
+        if (! skip)
         {
-            const float sa = sem[(size_t) i], sb = sem[(size_t) i + 1];
-            const double rateMax = std::pow (2.0, (double) std::max (sa, sb) / 12.0);
-            const size_t need = std::min<size_t> (s.size(), (size_t) std::ceil ((double) outLen * std::max (1.0, rateMax)) + 8);
-            Buf src = slice (s, 0, need);
-            if (p.reverse) src = reversed (src);
-            Buf hit; hit.resize (outLen);
-            double pos = 0;
-            size_t n = 0;
-            for (; n < outLen; ++n)
+            const size_t a0 = (size_t) at;
+            const bool rev = p.reverse != (sv > 0.55f && rng.uni() < 0.3f * sv);
+            const size_t srcOff = sv > 0.f ? (size_t) ((double) sv * (double) rng.uni() * (double) s.size()) : 0;
+            const bool ratchet = ! (i == N - 1) && rng.uni() < 0.6f * rat;
+            if (ratchet)
             {
-                if (pos >= (double) src.size() - 1.0) break;
-                hit.l[n] = interp (src.l, pos); hit.r[n] = interp (src.r, pos);
-                const double k = (double) n / (double) outLen;
-                const double st = (double) sa + ((double) sb - (double) sa) * (double) p.chopGlide * k;
-                pos += std::pow (2.0, st / 12.0);
+                const int k = rng.uni() < 0.6f ? 2 : 3;
+                const double sub = iv / (double) k;
+                for (int j = 0; j < k; ++j)
+                    place (a0 + (size_t) ((double) j * sub), (size_t) (sub * 0.9), sem[(size_t) i] + (float) j * 0.5f * (zig > 0.f ? 1.f : 0.f) * 3.f,
+                           sem[(size_t) i], j == 0 ? 1.f : 0.85f, i + j, rev, srcOff, u);
             }
-            hit.l.resize (n); hit.r.resize (n);
-            fadeEdges (hit, (size_t) (0.0015 * sr), std::max<size_t> (32, std::min<size_t> (n / 4, (size_t) (0.012 * sr))));
-            const float u = N > 1 ? (float) i / (float) (N - 1) : 1.f;
-            const float gn = (1.f - p.fadeIn) + p.fadeIn * std::pow (u, 1.3f);
-            const float ps = (i & 1) ? 1.f : -1.f;
-            const float ang = (0.5f + 0.5f * ps * p.pan) * kPi * 0.5f;
-            const float gl = std::cos (ang) * 1.4142f * gn, gr = std::sin (ang) * 1.4142f * gn;
-            for (size_t k = 0; k < n && a0 + k < L; ++k) { out.l[a0 + k] += hit.l[k] * gl; out.r[a0 + k] += hit.r[k] * gr; }
+            else
+                place (a0, (size_t) (iv * 0.97), sem[(size_t) i], sem[(size_t) i + 1], 1.f, i, rev, srcOff, u);
         }
-        at += iv; iv *= r;
+        at += iv;
     }
     if (p.reverbLevel > 0.01f)
     {
