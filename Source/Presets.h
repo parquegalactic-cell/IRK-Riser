@@ -16,6 +16,26 @@ struct IrkPreset
 inline const std::vector<IrkPreset>& irkPresets()
 {
     static const std::vector<IrkPreset> p = {
+        // ------------------------------------------------------------------ CORTES + PITCH (the classic: the word repeats, repeats get shorter, pitch climbs / falls)
+        { "TOP SUBE", "Clasico +12 Escalera", { { "type", 21 }, { "length", 3 }, { "chopN", 8 }, { "chopSemis", 12.0f }, { "chopShrink", 0.6f }, { "fadeIn", 0.5f }, { "pan", 0.4f }, { "revLevel", 0.25f }, { "hpRise", 0.2f } } },
+        { "TOP SUBE", "Octava Rapida 2 Tiempos", { { "type", 21 }, { "length", 1 }, { "chopN", 6 }, { "chopSemis", 12.0f }, { "chopShrink", 0.3f }, { "fadeIn", 0.3f }, { "pan", 0.3f }, { "revLevel", 0.15f }, { "hpRise", 0.3f } } },
+        { "TOP SUBE", "Escalera Menor Melodica", { { "type", 21 }, { "length", 5 }, { "chopN", 12 }, { "chopSemis", 19.0f }, { "chopScale", 1 }, { "chopShrink", 0.5f }, { "fadeIn", 0.6f }, { "pan", 0.5f }, { "revLevel", 0.3f }, { "size", 0.6f } } },
+        { "TOP SUBE", "Sirena Deslizante", { { "type", 21 }, { "length", 5 }, { "chopN", 8 }, { "chopSemis", 24.0f }, { "chopGlide", 1.0f }, { "chopShrink", 0.7f }, { "fadeIn", 0.5f }, { "curve", 0.7f }, { "sweep", 0.3f }, { "revLevel", 0.3f } } },
+        { "TOP SUBE", "Metralleta Aguda", { { "type", 21 }, { "length", 3 }, { "chopN", 24 }, { "chopSemis", 12.0f }, { "chopShrink", 1.0f }, { "fadeIn", 0.8f }, { "pan", 0.6f }, { "noise", 0.15f }, { "hpRise", 0.4f }, { "drive", 0.2f }, { "revLevel", 0.15f } } },
+        { "TOP SUBE", "Epico Quintas 4 Compases", { { "type", 21 }, { "length", 7 }, { "chopN", 10 }, { "chopSemis", 24.0f }, { "chopScale", 3 }, { "chopShrink", 0.4f }, { "fadeIn", 0.6f }, { "size", 0.8f }, { "revLevel", 0.4f }, { "hpRise", 0.3f }, { "sweep", 0.4f }, { "noise", 0.2f } } },
+        { "TOP SUBE", "Mayor Brillante", { { "type", 21 }, { "length", 3 }, { "chopN", 8 }, { "chopSemis", 12.0f }, { "chopScale", 2 }, { "chopShrink", 0.5f }, { "tone", 0.8f }, { "width", 1.6f }, { "revLevel", 0.35f }, { "pan", 0.7f } } },
+        { "TOP SUBE", "Reverso Subiendo", { { "type", 21 }, { "length", 5 }, { "chopN", 10 }, { "chopSemis", 12.0f }, { "chopGlide", 0.3f }, { "chopShrink", 0.6f }, { "fadeIn", 0.7f }, { "reverse", 1 }, { "revLevel", 0.45f }, { "size", 0.8f } } },
+        { "TOP SUBE", "Lento a Rapido Dramatico", { { "type", 21 }, { "length", 7 }, { "chopN", 16 }, { "chopSemis", 12.0f }, { "chopShrink", 1.0f }, { "curve", 0.8f }, { "fadeIn", 0.6f }, { "revLevel", 0.3f }, { "noise", 0.25f }, { "hpRise", 0.35f } } },
+        { "TOP SUBE", "Pitch Chico +5 Suave", { { "type", 21 }, { "length", 3 }, { "chopN", 6 }, { "chopSemis", 5.0f }, { "chopShrink", 0.35f }, { "fadeIn", 0.3f }, { "revLevel", 0.3f }, { "tone", 0.6f } } },
+        { "TOP SUBE", "Rebote Estereo", { { "type", 21 }, { "length", 5 }, { "chopN", 12 }, { "chopSemis", 14.0f }, { "chopScale", 1 }, { "chopShrink", 0.5f }, { "pan", 1.0f }, { "echoOn", 1 }, { "echoMix", 0.35f }, { "revLevel", 0.2f } } },
+        { "TOP BAJA", "Cae Clasico -12", { { "type", 21 }, { "length", 3 }, { "chopN", 8 }, { "chopSemis", -12.0f }, { "chopShrink", 0.6f }, { "fadeIn", 0.3f }, { "pan", 0.4f }, { "revLevel", 0.25f } } },
+        { "TOP BAJA", "Caida de Disco -24", { { "type", 21 }, { "length", 5 }, { "chopN", 8 }, { "chopSemis", -24.0f }, { "chopGlide", 1.0f }, { "chopShrink", 0.5f }, { "curve", 0.4f }, { "revLevel", 0.3f } } },
+        { "TOP BAJA", "Escalera Menor Descendente", { { "type", 21 }, { "length", 5 }, { "chopN", 10 }, { "chopSemis", -12.0f }, { "chopScale", 1 }, { "chopShrink", 0.5f }, { "fadeIn", 0.4f }, { "revLevel", 0.35f } } },
+        { "TOP BAJA", "Rapida 2 Tiempos -7", { { "type", 21 }, { "length", 1 }, { "chopN", 6 }, { "chopSemis", -7.0f }, { "chopShrink", 0.3f }, { "fadeIn", 0.3f }, { "revLevel", 0.15f } } },
+        { "TOP BAJA", "Metralleta Grave", { { "type", 21 }, { "length", 3 }, { "chopN", 20 }, { "chopSemis", -12.0f }, { "chopShrink", 1.0f }, { "drive", 0.3f }, { "fadeIn", 0.4f }, { "pan", 0.5f }, { "revLevel", 0.1f } } },
+        { "TOP BAJA", "Oscuro Epico 4 Compases", { { "type", 21 }, { "length", 7 }, { "chopN", 12 }, { "chopSemis", -19.0f }, { "chopScale", 3 }, { "chopShrink", 0.5f }, { "size", 0.85f }, { "tone", 0.3f }, { "revLevel", 0.45f }, { "sweep", 0.2f } } },
+        { "TOP BAJA", "Reverso Cayendo", { { "type", 21 }, { "length", 5 }, { "chopN", 10 }, { "chopSemis", -12.0f }, { "chopGlide", 0.4f }, { "chopShrink", 0.6f }, { "reverse", 1 }, { "revLevel", 0.4f }, { "size", 0.7f } } },
+        { "TOP BAJA", "Sirena Cayendo", { { "type", 21 }, { "length", 3 }, { "chopN", 8 }, { "chopSemis", -24.0f }, { "chopGlide", 1.0f }, { "chopShrink", 0.7f }, { "fadeIn", 0.4f }, { "revLevel", 0.3f } } },
         // ------------------------------------------------------------------ CURATED FOR THE QUICK BOXES (first = hero; neighbours differ in length / speed / character)
         { "TOP RISER", "Hero 2 Compases", { { "type", 0 }, { "length", 5 }, { "size", 0.75f }, { "tone", 0.62f }, { "build", 0.6f }, { "sweep", 0.25f }, { "hpRise", 0.2f }, { "width", 1.5f }, { "noise", 0.12f }, { "endFade", 0.1f } } },
         { "TOP RISER", "Latigazo 2 Tiempos", { { "type", 0 }, { "length", 1 }, { "size", 0.3f }, { "tone", 0.78f }, { "build", 0.75f }, { "hpRise", 0.35f }, { "sweep", 0.3f } } },

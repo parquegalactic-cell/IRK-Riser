@@ -387,7 +387,7 @@ void QuickStyle::paint (juce::Graphics& g)
     g.drawRoundedRectangle (r, 10.f, active ? 2.2f : 1.5f);
 
     // little drawing of the style
-    const auto gb = juce::Rectangle<float> (r.getX() + 32.f, r.getY() + 9.f, 38.f, r.getHeight() - 18.f);
+    const auto gb = juce::Rectangle<float> (r.getX() + 24.f, r.getY() + 9.f, 30.f, r.getHeight() - 18.f);
     juce::Path p;
     const int N = 40;
     for (int i = 0; i <= N; ++i)
@@ -400,6 +400,8 @@ void QuickStyle::paint (juce::Graphics& g)
             case 1: v = 0.5f + 0.45f * std::sin (u * 12.5f) * (0.4f + 0.6f * u); break;                    // pump
             case 2: v = ((int) (u * 6.f) + 1) / 6.f; break;                                                // stutter build (steps)
             case 3: v = std::sin (u * 14.f) > 0.f ? 0.95f : 0.1f; break;                                   // gated (square)
+            case 6: v = 0.12f + 0.8f * std::floor (6.f * (1.f - std::sqrt (1.f - u * 0.999f))) / 5.f; break;      // pitch ladder up
+            case 7: v = 0.92f - 0.8f * std::floor (6.f * (1.f - std::sqrt (1.f - u * 0.999f))) / 5.f; break;     // pitch ladder down
             case 5: { const float ph = 5.5f * (1.f - (1.f - u) * (1.f - u)); v = 0.5f + 0.45f * std::sin (ph * 6.2831853f) * (1.f - 0.5f * u); break; }   // tape stop (slowing wave)
             default: { const float f = std::fmod (u * 4.f, 1.f); v = f < 0.45f ? 0.9f : 0.12f; break; }    // stutters (blips)
         }
@@ -409,8 +411,8 @@ void QuickStyle::paint (juce::Graphics& g)
     g.setColour (juce::Colours::white.withAlpha (0.95f));
     g.strokePath (p, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-    g.setColour (juce::Colours::white); g.setFont (font (14.f, true));
-    g.drawText (title, (int) r.getX() + 80, (int) r.getY() + 4, getWidth() - 140, 18, juce::Justification::centredLeft);
+    g.setColour (juce::Colours::white); g.setFont (font (13.f, true));
+    g.drawText (title, (int) r.getX() + 62, (int) r.getY() + 4, getWidth() - 62 - 26, 18, juce::Justification::centredLeft, true);
     g.setFont (font (11.5f, true));
     g.setColour (active ? juce::Colours::white : juce::Colour (0xffdbe5ff));
     const auto& l = irkPresets();
@@ -421,17 +423,18 @@ void QuickStyle::paint (juce::Graphics& g)
         for (int i = 0; i < (int) l.size(); ++i) if (proc.presetInCats (i, cats)) { ++tot; if (i <= proc.currentPreset) pos = tot; }
         sub = juce::String (l[(size_t) proc.currentPreset].name) + "   " + juce::String (pos) + "/" + juce::String (tot);
     }
-    g.drawText (sub, (int) r.getX() + 80, (int) r.getY() + 22, getWidth() - 140, 16, juce::Justification::centredLeft);
+    g.drawText (sub, (int) r.getX() + 62, (int) r.getY() + 22, getWidth() - 62 - 26, 16, juce::Justification::centredLeft, true);
 
     g.setColour (juce::Colours::white); g.setFont (font (22.f, true));
-    g.drawText ("<", 2, 0, 28, getHeight(), juce::Justification::centred);
-    g.drawText (">", getWidth() - 30, 0, 28, getHeight(), juce::Justification::centred);
+    g.setFont (font (20.f, true));
+    g.drawText ("<", 0, 0, 24, getHeight(), juce::Justification::centred);
+    g.drawText (">", getWidth() - 24, 0, 24, getHeight(), juce::Justification::centred);
 }
 
 void QuickStyle::mouseDown (const juce::MouseEvent& e)
 {
-    if (e.x < 30) proc.stepInGroup (cats, -1);
-    else if (e.x > getWidth() - 30) proc.stepInGroup (cats, 1);
+    if (e.x < 24) proc.stepInGroup (cats, -1);
+    else if (e.x > getWidth() - 24) proc.stepInGroup (cats, 1);
     else proc.applyPreset (proc.presetInCats (proc.currentPreset, cats) ? proc.currentPreset : firstIndex());
     repaint();
 }
@@ -1447,7 +1450,7 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
       modeSel (p.apvts, ids::mode, { "RISER", "STUTTERS" }),
       monitorSel (p.apvts, ids::monitor, SA ({ "SOLO PLUGIN", "CON TU MEZCLA", U8 ("ANTES / DESPUÉS") })),
       listenSeg (p.apvts, ids::listen, SA ({ "SOLO RISER", "RISER + PALABRA", "TODA LA TOMA" })),
-      typeSel (p.apvts, ids::type), dragBtn (p), shapeView (p), panSel (p.apvts, ids::panPat), panView (p),
+      typeSel (p.apvts, ids::type), dragBtn (p), shapeView (p), panSel (p.apvts, ids::panPat), chopScaleSel (p.apvts, ids::chopScale), panView (p),
       lengthSeg (p.apvts, ids::length, { "1/4", "1/2", "3/4", "1", "1.5", "2", "3", "4", "6", "8" }),
       waveSel (p.apvts, ids::tremWave, SA ({ "ONDA", U8 ("TRIÁN."), "CUADR.", "PULSO", "SIDEC." })),
       rateSeg (p.apvts, ids::tremRate, { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64" })
@@ -1490,6 +1493,14 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
         U8 ("SWING: atrasa los pasos pares para darle un groove más suelto y humano."));
     kSeqAccel = std::make_unique<Knob> (A, ids::seqAccel, "ACELERA", fmtPct,
         U8 ("ACELERA: qué tan rápido se aceleran las repeticiones, los rolls o el freno de cinta. Alto = acelera casi al final de golpe."));
+    kChopN = std::make_unique<Knob> (A, ids::chopN, "REPETICIONES", [] (double v) { return juce::String (juce::roundToInt (v)) + "x"; },
+        U8 ("REPETICIONES: cuántas veces se repite el pedacito de voz hasta llegar a tu palabra. Pocas = escalones grandes y claros, muchas = efecto metralleta."));
+    kChopSemis = std::make_unique<Knob> (A, ids::chopSemis, "RECORRIDO", [] (double v) { return (v > 0 ? "+" : "") + juce::String (v, 1) + " st"; },
+        U8 ("RECORRIDO: cuántos semitonos sube el pitch de la primera a la última repetición (+12 = una octava). En NEGATIVO baja: el efecto al revés."));
+    kChopGlide = std::make_unique<Knob> (A, ids::chopGlide, "DESLIZA", fmtPct,
+        U8 ("DESLIZA: 0% = cada repetición suena en una sola nota (escalera). 100% = cada repetición se desliza hasta la nota siguiente (sirena / dientes de sierra)."));
+    kChopShrink = std::make_unique<Knob> (A, ids::chopShrink, "ACORTA", fmtPct,
+        U8 ("ACORTA: qué tanto se acortan las repeticiones. 0% = todas del mismo largo, 100% = la última es 16 veces más corta (se acelera mucho)."));
     kSeqSeed = std::make_unique<Knob> (A, ids::seqSeed, "SEMILLA", [] (double v) { return "#" + juce::String (juce::roundToInt (v)); },
         U8 ("SEMILLA: cambia el patrón al azar sin tocar nada más. Muévela hasta que te guste el ritmo."));
     kTremDepth = std::make_unique<Knob> (A, ids::tremDepth, "FUERZA", fmtPct,
@@ -1556,7 +1567,7 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     for (auto* k : { kTremDepth.get(), kTremShape.get(), kTremAccel.get(), kTremWhen.get() }) k->onTouch = [this] { enablePump(); };
     waveSel.onTouch = rateSeg.onTouch = shapeView.onTouch = [this] { enablePump(); };
 
-    for (auto* k : { kSeqDens.get(), kSeqSlices.get(), kSeqGate.get(), kSeqSwing.get(), kSeqAccel.get(), kSeqSeed.get(), kTremShape.get(), kPitch.get(), kCurve.get(), kSweep.get(), kHp.get(), kNoise.get(), kBuild.get(), kDrive.get(), kDriveS.get(), kSize.get(),
+    for (auto* k : { kChopN.get(), kChopSemis.get(), kChopGlide.get(), kChopShrink.get(), kSeqDens.get(), kSeqSlices.get(), kSeqGate.get(), kSeqSwing.get(), kSeqAccel.get(), kSeqSeed.get(), kTremShape.get(), kPitch.get(), kCurve.get(), kSweep.get(), kHp.get(), kNoise.get(), kBuild.get(), kDrive.get(), kDriveS.get(), kSize.get(),
                      kLength.get(), kTremWhen.get(), kFadeIn.get(), kFadeOut.get(), kPanW.get(), kPanS.get(), kTone.get(), kWidth.get(), kTremDepth.get(), kTremAccel.get(), kPhaserMix.get(), kChorusMix.get(), kEchoMix.get(),
                      kLowCut.get(), kLevel.get(), kEndFade.get(), kRepeats.get(), kFade.get(), kPan.get(), kRevLevel.get() })
         content.addAndMakeVisible (*k);
@@ -1640,6 +1651,8 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     {
         struct Q { const char* t; std::vector<juce::String> c; juce::uint32 col; int gl; };
         const Q qs[] = {
+            { "PITCH SUBE", { "TOP SUBE" }, 0xff7a3cff, 6 },
+            { "PITCH BAJA", { "TOP BAJA" }, 0xffb03cc8, 7 },
             { "RISER NORMAL",  { "TOP RISER" }, 0xff3a5bff, 0 },
             { "PUMP",          { "TOP PUMP" },              0xff1aa6d8, 1 },
             { "STUTTER BUILD", { "TOP BUILD" },                  0xff8a4dff, 2 },
@@ -1680,12 +1693,14 @@ IrkRiserAudioProcessorEditor::IrkRiserAudioProcessorEditor (IrkRiserAudioProcess
     redoBtn.onClick = [this] { proc.redo(); };
     setHelp (undoBtn, U8 ("DESHACER (Ctrl + Z): vuelve al ajuste anterior: perillas, presets y selección. Guarda los últimos 80 cambios."));
     setHelp (redoBtn, U8 ("REHACER (Ctrl + Y): vuelve a lo que habías deshecho."));
+    content.addAndMakeVisible (chopScaleSel);
+    setHelp (chopScaleSel, U8 ("ESCALA: Libre = el pitch sube de forma continua; Menor / Mayor = cada repetición cae en una nota de esa escala (suena melódico); Quintas = solo quintas y octavas (estilo épico)."));
     setHelp (panSel, U8 ("PANEO: elige cómo viaja el riser entre izquierda y derecha. Apagado = al centro."));
     setHelp (panView, U8 ("Recorrido del riser entre izquierda (arriba) y derecha (abajo) durante su duración."));
     typeSel.onPick = [this] (int i) { proc.selectType (i); };
     typeSel.groups = { { 0, U8 ("RISERS") }, { 6, U8 ("REPETICIONES Y BUILDS (secuenciador)") }, { 10, U8 ("FRENO DE CINTA") },
-                       { 11, U8 ("CHOPS Y PATRONES (secuenciador)") }, { 17, U8 ("BEAT - edita un beat que grabaste") } };
-    lastStutter = ! stutterMode(); lastSeq = ! seqType();   // force first layout
+                       { 11, U8 ("CHOPS Y PATRONES (secuenciador)") }, { 17, U8 ("BEAT - edita un beat que grabaste") }, { 21, U8 ("SUBIDA CLASICA: cortes que se repiten y suben de pitch") } };
+    lastStutter = ! stutterMode(); lastSeq = ! seqType(); lastChop = ! chopType();   // force first layout
     applyMode();
     startTimerHz (30);
 }
@@ -1748,13 +1763,13 @@ void IrkRiserAudioProcessorEditor::mouseExit (const juce::MouseEvent&) { showHel
 
 void IrkRiserAudioProcessorEditor::applyMode()
 {
-    const bool st = stutterMode(), sq = seqType();
-    if (st == lastStutter && sq == lastSeq) return;
+    const bool st = stutterMode(), sq = seqType(), ch = chopType();
+    if (st == lastStutter && sq == lastSeq && ch == lastChop) return;
     const bool modeChanged = st != lastStutter;
-    lastStutter = st; lastSeq = sq;
+    lastStutter = st; lastSeq = sq; lastChop = ch;
     if (modeChanged && ! firstLayout) proc.onModeChanged (st);     // keep presets and mode in step (arrows stay in this mode)
     firstLayout = false;
-    tabs.labels.set (2, st ? "STUTTER" : (sq ? "PATRON" : "RISER"));
+    tabs.labels.set (2, st ? "STUTTER" : (ch ? "PITCH" : (sq ? "PATRON" : "RISER")));
     updateVisibility();
     layoutControls();
     repaint();
@@ -1781,10 +1796,17 @@ void IrkRiserAudioProcessorEditor::updateVisibility()
     // tab 1: pump
     show ({ &shapeView, &waveSel, &tremBtn, &rateSeg, kTremDepth.get(), kTremShape.get(), kTremAccel.get(), kTremWhen.get() }, t == 1);
     // tab 2: riser / stutter / sequencer details
-    show ({ kPitch.get(), kSweep.get(), kHp.get(), kNoise.get() }, t == 2 && ! st);
-    show ({ kCurve.get(), kDrive.get(), kWidth.get() }, t == 2 && ! st && ! sq);
-    show ({ kSeqDens.get(), kSeqSlices.get(), kSeqGate.get(), kSeqSwing.get(), kSeqAccel.get(), kSeqSeed.get() }, t == 2 && sq);
-    show ({ kRepeats.get(), kFade.get(), kPan.get(), kDriveS.get(), &rateBox, &reverseBtn, &accelBtn }, t == 2 && st);
+    const bool ch = lastChop;
+    show ({ kPitch.get() }, t == 2 && ! st && ! ch);
+    show ({ kSweep.get(), kHp.get(), kNoise.get() }, t == 2 && ! st);
+    show ({ kCurve.get() }, t == 2 && ! st && (! sq || ch));
+    show ({ kDrive.get(), kWidth.get() }, t == 2 && ! st && ! sq);
+    show ({ kSeqDens.get(), kSeqSlices.get(), kSeqGate.get(), kSeqSwing.get(), kSeqAccel.get(), kSeqSeed.get() }, t == 2 && sq && ! ch);
+    show ({ kChopN.get(), kChopSemis.get(), kChopGlide.get(), kChopShrink.get(), kFade.get(), kPan.get() }, t == 2 && ch);
+    show ({ kRepeats.get(), kDriveS.get(), &rateBox, &accelBtn }, t == 2 && st);
+    show ({ kFade.get(), kPan.get() }, t == 2 && (st || ch));
+    reverseBtn.setVisible ((t == 2 && st) || (t == 0 && ch));
+    chopScaleSel.setVisible (t == 0 && ch);
     // tab 3: movement
     show ({ kFadeIn.get(), kFadeOut.get(), &panView, &panSel, kPanW.get(), kPanS.get() }, t == 3);
     // tab 4: effects, tab 5: output
@@ -1801,7 +1823,7 @@ void IrkRiserAudioProcessorEditor::updateVisibility()
 
 void IrkRiserAudioProcessorEditor::layoutControls()
 {
-    const bool st = lastStutter, sq = lastSeq;
+    const bool st = lastStutter, sq = lastSeq, ch = lastChop;
     cards.clear(); captions.clear();
 
     content.setBounds (0, 0, W, H);
@@ -1834,8 +1856,7 @@ void IrkRiserAudioProcessorEditor::layoutControls()
 
     // quick style boxes
     const int qy = ty + 170;
-    quick[0]->setBounds (24, qy, 278, 46);  quick[1]->setBounds (311, qy, 278, 46);  quick[2]->setBounds (598, qy, 278, 46);
-    quick[3]->setBounds (24, qy + 54, 278, 46);  quick[4]->setBounds (311, qy + 54, 278, 46);  quick[5]->setBounds (598, qy + 54, 278, 46);
+    for (int i = 0; i < 8; ++i) quick[(size_t) i]->setBounds (24 + (i % 4) * 215, qy + (i / 4) * 54, 207, 46);
 
     // tab strip + one panel
     const int tabY = qy + 112, tabH = 34;
@@ -1858,6 +1879,9 @@ void IrkRiserAudioProcessorEditor::layoutControls()
         secsPos = { 330, y0 + kh + 10 };
     }
     else secsPos = { -999, -999 };
+    if (ch) { captions.push_back ({ "ESCALA DE LA SUBIDA", 580, y0 + 10, 270 }); }
+    chopScaleSel.setBounds (580, y0 + 34, 270, 34);
+    if (ch) reverseBtn.setBounds (580, y0 + 82, 200, 30);
 
     // 1 PUMP
     shapeView.setBounds (x0, y0, 200, 84);
@@ -1869,7 +1893,12 @@ void IrkRiserAudioProcessorEditor::layoutControls()
     else rateSeg.setBounds (38, y0 + kh + 26, 800, 34);
 
     // 2 RISER / STUTTER / PATTERN
-    if (sq)
+    if (ch)
+    {
+        Knob* ks[] = { kChopN.get(), kChopSemis.get(), kChopGlide.get(), kChopShrink.get(), kCurve.get(), kFade.get(), kPan.get(), kSweep.get(), kHp.get(), kNoise.get() };
+        for (int i = 0; i < 10; ++i) ks[i]->setBounds (36 + 82 * i, y0, 82, kh);
+    }
+    else if (sq)
     {
         Knob* ks[] = { kSeqDens.get(), kSeqSlices.get(), kSeqGate.get(), kSeqSwing.get(), kSeqAccel.get(), kSeqSeed.get(), kPitch.get(), kSweep.get(), kHp.get(), kNoise.get() };
         for (int i = 0; i < 10; ++i) ks[i]->setBounds (36 + 82 * i, y0, 82, kh);
@@ -1881,10 +1910,13 @@ void IrkRiserAudioProcessorEditor::layoutControls()
     }
     captions.push_back ({ st && curTab == 2 ? "VELOCIDAD" : "", 38, y0 + 4, 140 });
     rateBox.setBounds (x0, y0 + 24, 150, 30);
-    reverseBtn.setBounds (x0, y0 + 70, 150, 26);
     accelBtn.setBounds (x0, y0 + 104, 150, 26);
-    kRepeats->setBounds (x0 + 180, y0, 128, kh); kFade->setBounds (x0 + 320, y0, 128, kh);
-    kPan->setBounds (x0 + 460, y0, 128, kh);     kDriveS->setBounds (x0 + 600, y0, 128, kh);
+    kRepeats->setBounds (x0 + 180, y0, 128, kh); kDriveS->setBounds (x0 + 600, y0, 128, kh);
+    if (st)
+    {
+        reverseBtn.setBounds (x0, y0 + 70, 150, 26);
+        kFade->setBounds (x0 + 320, y0, 128, kh); kPan->setBounds (x0 + 460, y0, 128, kh);
+    }
 
     // 3 MOVEMENT
     kFadeIn->setBounds (x0, y0, 120, kh);  kFadeOut->setBounds (x0 + 126, y0, 120, kh);
@@ -1955,7 +1987,7 @@ void IrkRiserAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFont (font (10.5f, true));
     g.drawFittedText (helpText, (int) hb.getX() + 22, (int) hb.getY(), 700, 30, juce::Justification::centredLeft, 2);
     g.setColour (dim); g.setFont (font (9.f, true));
-    g.drawText ("IRK RISER v1.1", (int) hb.getRight() - 120, (int) hb.getY(), 110, 30, juce::Justification::centredRight);
+    g.drawText ("IRK RISER v1.2", (int) hb.getRight() - 120, (int) hb.getY(), 110, 30, juce::Justification::centredRight);
 }
 
 void IrkRiserAudioProcessorEditor::timerCallback()

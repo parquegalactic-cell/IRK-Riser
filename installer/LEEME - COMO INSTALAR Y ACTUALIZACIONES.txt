@@ -13,7 +13,7 @@
 ║        ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀        ║
 ║                                                                            ║
 ║         I R K   R I S E R   ·   R I S E R S   Y   S T U T T E R S          ║
-║          VST3 para FL Studio  ·  Windows 64 bits  ·  versión 1.1           ║
+║          VST3 para FL Studio  ·  Windows 64 bits  ·  versión 1.2           ║
 ║                                                                            ║
 ╚════════════════════════════════════════════════════════════════════════════╝
 
@@ -120,6 +120,11 @@
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
 ┃  ★  ACTUALIZACIONES  (la más nueva primero)                               ┃
 ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+
+NOVEDADES v1.2
+- NUEVO: CORTES + PITCH, la subida clásica de las entradas: un pedacito de tu voz se repite, cada repetición es más corta y el pitch sube (o baja) escalón por escalón. Dos cuadros rápidos nuevos: PITCH SUBE y PITCH BAJA (11 y 8 variaciones: escalera, sirena deslizante, metralleta, escalas menor/mayor/quintas, reverso, rebote estéreo, épicos de 4 compases...).
+- Perillas propias en la pestaña PITCH: REPETICIONES, RECORRIDO (semitonos, negativo = baja), DESLIZA, ACORTA, y selector de ESCALA.
+- Los cuadros rápidos ahora son 8 en dos filas.
 
 NOVEDADES v1.1
 - NUEVO: ENCAJAR AL COMPÁS. Si grabas tu toma con el plugin mientras el DAW reproduce, el riser ajusta su largo para que, al soltarlo al INICIO del compás que te indica el botón ARRASTRAR AL DAW, termine justo en tu palabra. Se puede apagar.

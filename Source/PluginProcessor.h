@@ -15,7 +15,7 @@ inline const juce::String mode { "mode" }, type { "type" }, length { "length" },
     reverse { "reverse" }, accel { "accel" }, revLevel { "revLevel" }, bpmAuto { "bpmAuto" }, bpm { "bpm" },
     monitor { "monitor" }, loop { "loop" }, drive { "drive" }, curve { "curve" }, hpRise { "hpRise" },
     endFade { "endFade" }, echoOn { "echoOn" }, echoMix { "echoMix" }, tremWave { "tremWave" }, tremShape { "tremShape" },
-    seqDens { "seqDens" }, seqSlices { "seqSlices" }, seqGate { "seqGate" }, seqSwing { "seqSwing" }, seqAccel { "seqAccel" }, seqSeed { "seqSeed" }, listen { "listen" }, fit { "fit" },
+    seqDens { "seqDens" }, seqSlices { "seqSlices" }, seqGate { "seqGate" }, seqSwing { "seqSwing" }, seqAccel { "seqAccel" }, seqSeed { "seqSeed" }, chopN { "chopN" }, chopSemis { "chopSemis" }, chopGlide { "chopGlide" }, chopShrink { "chopShrink" }, chopScale { "chopScale" }, listen { "listen" }, fit { "fit" },
     tremWhen { "tremWhen" }, lvFadeIn { "lvFadeIn" }, lvFadeOut { "lvFadeOut" }, panPat { "panPat" }, panWidth { "panWidth" }, panSpeed { "panSpeed" };
 }
 

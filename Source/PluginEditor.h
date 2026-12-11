@@ -323,6 +323,7 @@ private:
     void enablePump();
     void applyMode();
     bool stutterMode() const { return proc.apvts.getRawParameterValue (ids::mode)->load() > 0.5f; }
+    bool chopType() const { return ! stutterMode() && (int) proc.apvts.getRawParameterValue (ids::type)->load() == (int) irk::Type::ChopRise; }
     bool seqType() const { return ! stutterMode() && (int) proc.apvts.getRawParameterValue (ids::type)->load() >= (int) irk::Type::HypeRepeat; }
     void showHelpFor (juce::Component*);
     void showBubble (HelpDot*, const juce::String&, const juce::String&);
@@ -358,7 +359,9 @@ private:
     std::unique_ptr<Knob> kSeqDens, kSeqSlices, kSeqGate, kSeqSwing, kSeqAccel, kSeqSeed, kTremShape, kPitch, kCurve, kSweep, kHp, kNoise, kBuild, kDrive, kDriveS, kSize, kTone, kWidth, kTremDepth, kTremAccel,
         kPhaserMix, kChorusMix, kEchoMix, kLowCut, kLevel, kEndFade, kRepeats, kFade, kPan, kRevLevel;
     std::unique_ptr<Knob> kLength, kTremWhen, kFadeIn, kFadeOut, kPanW, kPanS;
-    ArrowSelector panSel;
+    ArrowSelector panSel, chopScaleSel;
+    std::unique_ptr<Knob> kChopN, kChopSemis, kChopGlide, kChopShrink;
+    bool lastChop = false;
     PanView panView;
     juce::TextButton undoBtn { "DESHACER" }, redoBtn { "REHACER" };
     TabStrip tabs;

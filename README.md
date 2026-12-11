@@ -86,6 +86,9 @@ VST3 que graba tu toma vocal desde el DAW, detecta las palabras, y con la palabr
 - Segunda categoria REVERSE renombrada a REVERSE 2.
 - BPM: ya no se desactiva la sincronizacion con el DAW por un clic accidental; el boton DAW muestra el BPM del DAW si esta apagado.
 
+## Novedades v1.2
+- Tipo nuevo CORTES + PITCH (la subida clasica: la voz se repite, cada repeticion mas corta, el pitch sube o baja) con perillas REPETICIONES / RECORRIDO / DESLIZA / ACORTA / ESCALA y cuadros rapidos PITCH SUBE y PITCH BAJA.
+
 ## Novedades v1.1
 - ENCAJAR AL COMPAS: usa la posicion de la toma en el proyecto (grabada con el DAW en play) para que el riser caiga en un compas exacto; el boton ARRASTRAR AL DAW indica en que compas soltarlo.
 - Presets rapidos curados (TOP RISER / PUMP / BUILD / GATED / STUTTERS / TAPE STOP): primero el mejor, vecinos con largo, velocidad y caracter distintos.

@@ -27,14 +27,15 @@ enum class Mode { Riser = 0, Stutter = 1 };
 enum class Type { CleanReverse = 0, ShimmerWash, StutterBuild, GranularSwell, GatedPulse, TapeRise,
                   // sequencer family (cut the take into pieces and arrange them)
                   HypeRepeat, Siren, RandomChops, Roll, TapeStop, ChopsTrap, Chops4x4, ChopsSync, VoiceRolls, VoiceMelody, ChopsChaos,
-                  BeatCuts, BeatStutter, BeatRoll, ReverseDrop, Count };
+                  BeatCuts, BeatStutter, BeatRoll, ReverseDrop,
+                  ChopRise, Count };
 inline bool isSeqType (Type t) { return (int) t >= (int) Type::HypeRepeat; }
 
 inline const char* typeName (int t)
 {
     static const char* n[] = { "CLEAN REVERSE", "SHIMMER WASH", "STUTTER BUILD", "GRANULAR SWELL", "GATED PULSE", "TAPE RISE",
                                "HYPE REPETIDO", "SIRENA", "TROCITOS AL AZAR", "ROLL ACELERADO", "TAPE STOP", "CHOPS TRAP", "CHOPS 4x4", "CHOPS SINCOPADOS",
-                               "VOZ EN ROLLS", "MELODIA DE VOZ", "CHOPS CAOTICOS", "BEAT: CORTES", "BEAT: STUTTER", "BEAT: ROLL DE CAJA", "BEAT: REVERSO + DROP" };
+                               "VOZ EN ROLLS", "MELODIA DE VOZ", "CHOPS CAOTICOS", "BEAT: CORTES", "BEAT: STUTTER", "BEAT: ROLL DE CAJA", "BEAT: REVERSO + DROP", "CORTES + PITCH" };
     return n[std::clamp (t, 0, (int) Type::Count - 1)];
 }
 
@@ -97,6 +98,13 @@ struct Params
     float seqSwing = 0.f;          // 0..1
     float seqAccel = 0.5f;         // 0..1 how fast repeats speed up / the tape stops
     uint32_t seqSeed = 5;
+
+    // chop + pitch ladder (the classic "vocal repeats while the pitch climbs" build)
+    int   chopN = 10;              // number of repeats
+    float chopSemis = 12.f;        // total pitch travel in semitones (negative = falling)
+    float chopGlide = 0.f;         // 0 = every repeat on one note, 1 = every repeat glides into the next note
+    float chopShrink = 0.5f;       // 0 = repeats keep their length, 1 = last repeat is 16x shorter than the first
+    int   chopScale = 0;           // 0 free, 1 minor, 2 major, 3 fifths + octaves
 
     uint32_t seed = 1;
 };
@@ -1030,8 +1038,86 @@ inline Buf accelSource (const Buf& s, const Params& p, double sr)
 }
 }
 
+namespace detail
+{
+inline float snapSemis (float x, int scale)
+{
+    if (scale <= 0) return x;
+    static const int mnr[] = { 0, 2, 3, 5, 7, 8, 10 }, mjr[] = { 0, 2, 4, 5, 7, 9, 11 }, fif[] = { 0, 7 };
+    const int* t = scale == 1 ? mnr : scale == 2 ? mjr : fif;
+    const int n = scale == 3 ? 2 : 7;
+    float best = x, bd = 1e9f;
+    for (int o = -4; o <= 4; ++o) for (int k = 0; k < n; ++k) { const float c = (float) (o * 12 + t[k]); if (std::fabs (c - x) < bd) { bd = std::fabs (c - x); best = c; } }
+    return best;
+}
+
+// The classic build: a bit of the word repeats, the repeats get shorter, and the pitch climbs (or falls) with every repeat.
+inline Buf genChopRise (const Buf& s, const Params& p, double sr)
+{
+    const size_t L = (size_t) (std::max (0.05, p.lengthBeats * 60.0 / p.bpm) * sr);
+    const int N = std::clamp (p.chopN, 2, 48);
+    const double rho = std::pow (2.0, -4.0 * (double) std::clamp (p.chopShrink, 0.f, 1.f));
+    const double r = std::pow (rho, 1.0 / (double) (N - 1));
+    double sum = 0, g = 1;
+    for (int i = 0; i < N; ++i) { sum += g; g *= r; }
+    const double I0 = (double) L / sum;
+    const double gam = std::pow (2.0, ((double) p.pitchCurve - 0.5) * 3.0);
+    std::vector<float> sem ((size_t) N + 1);
+    for (int i = 0; i <= N; ++i)
+    {
+        const double u = std::min (1.0, (double) i / (double) (N - 1));
+        sem[(size_t) i] = snapSemis ((float) ((double) p.chopSemis * std::pow (u, gam)), p.chopScale);
+    }
+    Buf out; out.resize (L);
+    double at = 0, iv = I0;
+    for (int i = 0; i < N; ++i)
+    {
+        const size_t a0 = (size_t) at;
+        const size_t outLen = std::min<size_t> ((size_t) (iv * 0.97), L > a0 ? L - a0 : 0);
+        if (outLen > 32)
+        {
+            const float sa = sem[(size_t) i], sb = sem[(size_t) i + 1];
+            const double rateMax = std::pow (2.0, (double) std::max (sa, sb) / 12.0);
+            const size_t need = std::min<size_t> (s.size(), (size_t) std::ceil ((double) outLen * std::max (1.0, rateMax)) + 8);
+            Buf src = slice (s, 0, need);
+            if (p.reverse) src = reversed (src);
+            Buf hit; hit.resize (outLen);
+            double pos = 0;
+            size_t n = 0;
+            for (; n < outLen; ++n)
+            {
+                if (pos >= (double) src.size() - 1.0) break;
+                hit.l[n] = interp (src.l, pos); hit.r[n] = interp (src.r, pos);
+                const double k = (double) n / (double) outLen;
+                const double st = (double) sa + ((double) sb - (double) sa) * (double) p.chopGlide * k;
+                pos += std::pow (2.0, st / 12.0);
+            }
+            hit.l.resize (n); hit.r.resize (n);
+            fadeEdges (hit, (size_t) (0.0015 * sr), std::max<size_t> (32, std::min<size_t> (n / 4, (size_t) (0.012 * sr))));
+            const float u = N > 1 ? (float) i / (float) (N - 1) : 1.f;
+            const float gn = (1.f - p.fadeIn) + p.fadeIn * std::pow (u, 1.3f);
+            const float ps = (i & 1) ? 1.f : -1.f;
+            const float ang = (0.5f + 0.5f * ps * p.pan) * kPi * 0.5f;
+            const float gl = std::cos (ang) * 1.4142f * gn, gr = std::sin (ang) * 1.4142f * gn;
+            for (size_t k = 0; k < n && a0 + k < L; ++k) { out.l[a0 + k] += hit.l[k] * gl; out.r[a0 + k] += hit.r[k] * gr; }
+        }
+        at += iv; iv *= r;
+    }
+    if (p.reverbLevel > 0.01f)
+    {
+        const float rt60 = 0.35f + 2.2f * p.size;
+        Buf wet = reverbWet (out, sr, 0.6f + 1.2f * p.size, rt60, p.tone, p.width);
+        const float po = peakOf (out), pw = peakOf (wet);
+        if (pw > 1e-6f) addInto (out, wet, 0, p.reverbLevel * 0.8f * po / pw);
+        out.l.resize (L); out.r.resize (L);
+    }
+    return out;
+}
+}
+
 inline Buf renderRiser (const Buf& s0, const Params& p, double sr)
 {
+    if (p.type == Type::ChopRise) return detail::genChopRise (s0, p, sr);
     if (isSeqType (p.type)) return detail::genSeq (s0, p.type, p, sr);
     const Buf& s = s0;
     const size_t len = (size_t) (std::max (0.05, p.lengthBeats * 60.0 / p.bpm) * sr);

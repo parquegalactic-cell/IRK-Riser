@@ -97,6 +97,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout IrkRiserAudioProcessor::crea
     pct (ids::seqSwing, "Seq Swing", 0.f);
     pct (ids::seqAccel, "Seq Accel", 0.5f);
     layout.add (std::make_unique<Int> (pid (ids::seqSeed), "Seq Seed", 1, 99, 5));
+    layout.add (std::make_unique<Int> (pid (ids::chopN), "Chop Repeats", 2, 32, 10));
+    layout.add (std::make_unique<Float> (pid (ids::chopSemis), "Chop Pitch Travel", R (-24.f, 24.f, 0.5f), 12.f));
+    pct (ids::chopGlide, "Chop Glide", 0.f);
+    pct (ids::chopShrink, "Chop Shrink", 0.5f);
+    layout.add (std::make_unique<Choice> (pid (ids::chopScale), "Chop Scale", juce::StringArray { "Libre", "Menor", "Mayor", "Quintas" }, 0));
 
     layout.add (std::make_unique<Bool> (pid (ids::bpmAuto), "BPM Auto (Host)", true));
     layout.add (std::make_unique<Float> (pid (ids::bpm), "BPM", R (30.f, 300.f, 0.01f), 120.f));
@@ -464,6 +469,8 @@ irk::Params IrkRiserAudioProcessor::buildParams() const
     p.lowCutHz = getf (ids::lowCut); p.levelDb = getf (ids::level);
     p.seqDens = getf (ids::seqDens); p.seqSlices = (int) getf (ids::seqSlices); p.seqGate = getf (ids::seqGate);
     p.seqSwing = getf (ids::seqSwing); p.seqAccel = getf (ids::seqAccel); p.seqSeed = (uint32_t) getf (ids::seqSeed);
+    p.chopN = (int) getf (ids::chopN); p.chopSemis = getf (ids::chopSemis); p.chopGlide = getf (ids::chopGlide);
+    p.chopShrink = getf (ids::chopShrink); p.chopScale = (int) getf (ids::chopScale);
     p.repeats = (int) getf (ids::repeats);
     p.rateBeats = rateBeatsTable[juce::jlimit (0, 6, (int) getf (ids::rate))];
     p.fadeIn = getf (ids::fadeIn); p.pan = getf (ids::pan);
